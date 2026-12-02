@@ -14,10 +14,10 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
 
-	"github.com/go-weft/weft"
-	"github.com/go-weft/weft/config"
-	"github.com/go-weft/weft/transport"
-	wgrpc "github.com/go-weft/weft/transport/grpc"
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/config"
+	"github.com/ritwikmitra/go-weft/transport"
+	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
 )
 
 func start(t *testing.T, mw ...weft.Middleware) healthpb.HealthClient {

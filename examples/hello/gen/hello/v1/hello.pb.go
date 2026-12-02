@@ -124,7 +124,7 @@ const file_hello_v1_hello_proto_rawDesc = "" +
 	"\x10SayHelloResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage2k\n" +
 	"\fHelloService\x12[\n" +
-	"\bSayHello\x12\x19.hello.v1.SayHelloRequest\x1a\x1a.hello.v1.SayHelloResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/hello/{name}B=Z;github.com/go-weft/weft/examples/hello/gen/hello/v1;hellov1b\x06proto3"
+	"\bSayHello\x12\x19.hello.v1.SayHelloRequest\x1a\x1a.hello.v1.SayHelloResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/hello/{name}BDZBgithub.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1;hellov1b\x06proto3"
 
 var (
 	file_hello_v1_hello_proto_rawDescOnce sync.Once

@@ -1,9 +1,9 @@
-module github.com/go-weft/weft/cmd/weft
+module github.com/ritwikmitra/go-weft/cmd/weft
 
 go 1.26.0
 
 require (
-	github.com/go-weft/weft v0.0.0
+	github.com/ritwikmitra/go-weft v0.0.0
 	github.com/spf13/cobra v1.10.2
 )
 
@@ -12,4 +12,4 @@ require (
 	github.com/spf13/pflag v1.0.9 // indirect
 )
 
-replace github.com/go-weft/weft => ../../
+replace github.com/ritwikmitra/go-weft => ../../

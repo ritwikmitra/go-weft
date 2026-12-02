@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/go-weft/weft"
+	"github.com/ritwikmitra/go-weft"
 )
 
 func passThrough(next weft.Handler) weft.Handler {

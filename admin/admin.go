@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-weft/weft/health"
+	"github.com/ritwikmitra/go-weft/health"
 )
 
 // Config configures the admin server.

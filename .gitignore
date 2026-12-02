@@ -3,3 +3,5 @@
 *.out
 *.prof
 .DS_Store
+/cmd/weft/weft
+/cmd/protoc-gen-weft-http/protoc-gen-weft-http

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-weft/weft"
-	"github.com/go-weft/weft/middleware"
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/middleware"
 )
 
 func TestRecovery(t *testing.T) {

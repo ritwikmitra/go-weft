@@ -46,27 +46,27 @@ Legend: ✅ default · 🔌 adapter (separate module) · ⚠️ caveat
 ### 3.1 Module layout
 
 ```
-github.com/go-weft/weft                      ← CORE: standard library, golang.org/x/{sync,time}, go.yaml.in/yaml/v3
-github.com/go-weft/weft/transport/grpc       ← grpc-go
-github.com/go-weft/weft/protohttp            ← protobuf runtime for generated HTTP handlers
-github.com/go-weft/weft/transport/connect    ← connect-go + vanguard (adapter)
-github.com/go-weft/weft/otel                 ← OpenTelemetry SDK + exporters
-github.com/go-weft/weft/pubsub/nats          ← nats.go (default broker)
-github.com/go-weft/weft/pubsub/kafka         ← franz-go
-github.com/go-weft/weft/data/postgres        ← pgx v5
-github.com/go-weft/weft/data/mysql           ← database/sql + go-sql-driver
-github.com/go-weft/weft/cache/otter          ← L1 in-process (otter v2)
-github.com/go-weft/weft/cache/redis          ← L2 + lease + invalidation (go-redis v9; Redis or Valkey)
-github.com/go-weft/weft/cache/rueidis        ← L2 with server-assisted client-side caching
-github.com/go-weft/weft/cache/natskv         ← L2 on NATS KV (no Redis needed)
-github.com/go-weft/weft/cache/bloom          ← cache-penetration filter (bits-and-blooms)
-github.com/go-weft/weft/codec/sonic          ← sonic JSON
-github.com/go-weft/weft/codec/vtproto        ← vtprotobuf
-github.com/go-weft/weft/jobs/river | asynq | temporal
-github.com/go-weft/weft/authz/casbin | openfga | opa
-github.com/go-weft/weft/log/zap | zerolog    ← slog handlers
-github.com/go-weft/weft/cmd/weft             ← CLI + MCP server (never linked into services)
-github.com/go-weft/weft/cmd/protoc-gen-weft-http ← HTTP code generator (build tool only)
+github.com/ritwikmitra/go-weft                      ← CORE: standard library, golang.org/x/{sync,time}, go.yaml.in/yaml/v3
+github.com/ritwikmitra/go-weft/transport/grpc       ← grpc-go
+github.com/ritwikmitra/go-weft/protohttp            ← protobuf runtime for generated HTTP handlers
+github.com/ritwikmitra/go-weft/transport/connect    ← connect-go + vanguard (adapter)
+github.com/ritwikmitra/go-weft/otel                 ← OpenTelemetry SDK + exporters
+github.com/ritwikmitra/go-weft/pubsub/nats          ← nats.go (default broker)
+github.com/ritwikmitra/go-weft/pubsub/kafka         ← franz-go
+github.com/ritwikmitra/go-weft/data/postgres        ← pgx v5
+github.com/ritwikmitra/go-weft/data/mysql           ← database/sql + go-sql-driver
+github.com/ritwikmitra/go-weft/cache/otter          ← L1 in-process (otter v2)
+github.com/ritwikmitra/go-weft/cache/redis          ← L2 + lease + invalidation (go-redis v9; Redis or Valkey)
+github.com/ritwikmitra/go-weft/cache/rueidis        ← L2 with server-assisted client-side caching
+github.com/ritwikmitra/go-weft/cache/natskv         ← L2 on NATS KV (no Redis needed)
+github.com/ritwikmitra/go-weft/cache/bloom          ← cache-penetration filter (bits-and-blooms)
+github.com/ritwikmitra/go-weft/codec/sonic          ← sonic JSON
+github.com/ritwikmitra/go-weft/codec/vtproto        ← vtprotobuf
+github.com/ritwikmitra/go-weft/jobs/river | asynq | temporal
+github.com/ritwikmitra/go-weft/authz/casbin | openfga | opa
+github.com/ritwikmitra/go-weft/log/zap | zerolog    ← slog handlers
+github.com/ritwikmitra/go-weft/cmd/weft             ← CLI + MCP server (never linked into services)
+github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http ← HTTP code generator (build tool only)
 ```
 
 ### 3.2 Rules that keep binaries small

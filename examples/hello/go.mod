@@ -1,11 +1,11 @@
-module github.com/go-weft/weft/examples/hello
+module github.com/ritwikmitra/go-weft/examples/hello
 
 go 1.26.0
 
 require (
-	github.com/go-weft/weft v0.0.0
-	github.com/go-weft/weft/protohttp v0.0.0
-	github.com/go-weft/weft/transport/grpc v0.0.0
+	github.com/ritwikmitra/go-weft v0.0.0
+	github.com/ritwikmitra/go-weft/protohttp v0.0.0
+	github.com/ritwikmitra/go-weft/transport/grpc v0.0.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20260817212433-ac3dfec99bb1
 	google.golang.org/grpc v1.85.0
 	google.golang.org/protobuf v1.36.12
@@ -20,7 +20,7 @@ require (
 )
 
 replace (
-	github.com/go-weft/weft => ../..
-	github.com/go-weft/weft/protohttp => ../../protohttp
-	github.com/go-weft/weft/transport/grpc => ../../transport/grpc
+	github.com/ritwikmitra/go-weft => ../..
+	github.com/ritwikmitra/go-weft/protohttp => ../../protohttp
+	github.com/ritwikmitra/go-weft/transport/grpc => ../../transport/grpc
 )

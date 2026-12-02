@@ -37,7 +37,7 @@ func TestRender(t *testing.T) {
 		t.Errorf("proto not rendered as expected:\n%s", proto)
 	}
 	mod, _ := os.ReadFile(filepath.Join(dir, "go.mod"))
-	if !strings.Contains(string(mod), "github.com/go-weft/weft => ../weft") {
+	if !strings.Contains(string(mod), "github.com/ritwikmitra/go-weft => ../weft") {
 		t.Errorf("replace missing:\n%s", mod)
 	}
 }

@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/go-weft/weft/health"
+	"github.com/ritwikmitra/go-weft/health"
 )
 
 // Server is anything the App starts and stops: an HTTP or gRPC server, the

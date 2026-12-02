@@ -12,13 +12,13 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/test/bufconn"
 
-	"github.com/go-weft/weft"
-	"github.com/go-weft/weft/config"
-	wgrpc "github.com/go-weft/weft/transport/grpc"
-	whttp "github.com/go-weft/weft/transport/http"
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/config"
+	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
+	whttp "github.com/ritwikmitra/go-weft/transport/http"
 
-	hellov1 "github.com/go-weft/weft/examples/hello/gen/hello/v1"
-	"github.com/go-weft/weft/examples/hello/internal/handler"
+	hellov1 "github.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1"
+	"github.com/ritwikmitra/go-weft/examples/hello/internal/handler"
 )
 
 func TestSayHello(t *testing.T) {

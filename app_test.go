@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-weft/weft"
+	"github.com/ritwikmitra/go-weft"
 )
 
 type fakeServer struct {

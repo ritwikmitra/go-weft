@@ -1,4 +1,4 @@
-module github.com/go-weft/weft
+module github.com/ritwikmitra/go-weft
 
 go 1.26.0
 

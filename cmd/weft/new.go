@@ -79,8 +79,8 @@ Until weft is published, point --weft-replace at a local checkout:
 				if err != nil {
 					return err
 				}
-				if b, err := os.ReadFile(filepath.Join(root, "go.mod")); err != nil || !bytes.Contains(b, []byte("module github.com/go-weft/weft\n")) {
-					return fmt.Errorf("--weft-replace %s is not a weft checkout (no go.mod for github.com/go-weft/weft)", weftReplace)
+				if b, err := os.ReadFile(filepath.Join(root, "go.mod")); err != nil || !bytes.Contains(b, []byte("module github.com/ritwikmitra/go-weft\n")) {
+					return fmt.Errorf("--weft-replace %s is not a weft checkout (no go.mod for github.com/ritwikmitra/go-weft)", weftReplace)
 				}
 				d.WeftReplace = relPath(target, root)
 				// With -modfile, relative replace paths resolve from the module
@@ -106,7 +106,7 @@ Until weft is published, point --weft-replace at a local checkout:
 						_, err := run(target, stream, "go", "get", "-modfile=tools/go.mod", "-tool",
 							"google.golang.org/protobuf/cmd/protoc-gen-go@latest",
 							"google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest",
-							"github.com/go-weft/weft/cmd/protoc-gen-weft-http")
+							"github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http")
 						return err
 					}},
 					{"weft gen", func() error { _, err := generate(target, stream, ""); return err }},

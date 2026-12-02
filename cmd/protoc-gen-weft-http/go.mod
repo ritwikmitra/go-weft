@@ -1,4 +1,4 @@
-module github.com/go-weft/weft/cmd/protoc-gen-weft-http
+module github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http
 
 go 1.26.0
 

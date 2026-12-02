@@ -5,10 +5,10 @@ module {{.Module}}/tools
 
 go 1.26.0
 
-tool github.com/go-weft/weft/cmd/protoc-gen-weft-http
+tool github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http
 
-require github.com/go-weft/weft/cmd/protoc-gen-weft-http v0.0.0
+require github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http v0.0.0
 {{- if .ToolsWeftReplace}}
 
-replace github.com/go-weft/weft/cmd/protoc-gen-weft-http => {{.ToolsWeftReplace}}/cmd/protoc-gen-weft-http
+replace github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http => {{.ToolsWeftReplace}}/cmd/protoc-gen-weft-http
 {{- end}}

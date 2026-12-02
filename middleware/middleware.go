@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/go-weft/weft"
-	"github.com/go-weft/weft/transport"
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/transport"
 )
 
 // Recovery turns a panic into an INTERNAL error and logs the stack.

@@ -11,17 +11,17 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/go-weft/weft"
-	"github.com/go-weft/weft/admin"
-	"github.com/go-weft/weft/config"
-	"github.com/go-weft/weft/health"
-	"github.com/go-weft/weft/middleware"
-	wgrpc "github.com/go-weft/weft/transport/grpc"
-	whttp "github.com/go-weft/weft/transport/http"
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/admin"
+	"github.com/ritwikmitra/go-weft/config"
+	"github.com/ritwikmitra/go-weft/health"
+	"github.com/ritwikmitra/go-weft/middleware"
+	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
+	whttp "github.com/ritwikmitra/go-weft/transport/http"
 
-	hellov1 "github.com/go-weft/weft/examples/hello/gen/hello/v1"
-	"github.com/go-weft/weft/examples/hello/internal/conf"
-	"github.com/go-weft/weft/examples/hello/internal/handler"
+	hellov1 "github.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1"
+	"github.com/ritwikmitra/go-weft/examples/hello/internal/conf"
+	"github.com/ritwikmitra/go-weft/examples/hello/internal/handler"
 )
 
 func main() {

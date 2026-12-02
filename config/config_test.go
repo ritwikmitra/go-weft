@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-weft/weft/config"
+	"github.com/ritwikmitra/go-weft/config"
 )
 
 type httpConf struct {

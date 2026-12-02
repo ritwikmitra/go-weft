@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-weft/weft/health"
+	"github.com/ritwikmitra/go-weft/health"
 )
 
 func TestReadiness(t *testing.T) {

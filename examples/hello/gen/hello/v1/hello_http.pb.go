@@ -5,8 +5,8 @@ package hellov1
 
 import (
 	context "context"
-	protohttp "github.com/go-weft/weft/protohttp"
-	http "github.com/go-weft/weft/transport/http"
+	protohttp "github.com/ritwikmitra/go-weft/protohttp"
+	http "github.com/ritwikmitra/go-weft/transport/http"
 )
 
 // HelloServiceHTTPServer is the HTTP API of hello.v1.HelloService.

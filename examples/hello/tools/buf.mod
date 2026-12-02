@@ -1,7 +1,7 @@
 // buf, kept in its own modfile so its dependencies never move the protoc
 // plugin versions in tools/go.mod. `weft gen` runs it with
 // `go tool -modfile=tools/buf.mod buf`.
-module github.com/go-weft/weft/examples/hello/tools/buf
+module github.com/ritwikmitra/go-weft/examples/hello/tools/buf
 
 go 1.26.7
 

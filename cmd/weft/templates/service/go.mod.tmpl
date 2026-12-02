@@ -3,15 +3,15 @@ module {{.Module}}
 go 1.26.0
 
 require (
-	github.com/go-weft/weft v0.0.0
-	github.com/go-weft/weft/protohttp v0.0.0
-	github.com/go-weft/weft/transport/grpc v0.0.0
+	github.com/ritwikmitra/go-weft v0.0.0
+	github.com/ritwikmitra/go-weft/protohttp v0.0.0
+	github.com/ritwikmitra/go-weft/transport/grpc v0.0.0
 )
 {{- if .WeftReplace}}
 
 replace (
-	github.com/go-weft/weft => {{.WeftReplace}}
-	github.com/go-weft/weft/protohttp => {{.WeftReplace}}/protohttp
-	github.com/go-weft/weft/transport/grpc => {{.WeftReplace}}/transport/grpc
+	github.com/ritwikmitra/go-weft => {{.WeftReplace}}
+	github.com/ritwikmitra/go-weft/protohttp => {{.WeftReplace}}/protohttp
+	github.com/ritwikmitra/go-weft/transport/grpc => {{.WeftReplace}}/transport/grpc
 )
 {{- end}}

@@ -6,7 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/go-weft/weft/catalog"
+	"github.com/ritwikmitra/go-weft/catalog"
 )
 
 func explainCmd(g *globals) *cobra.Command {

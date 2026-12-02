@@ -13,8 +13,8 @@ import (
 
 var (
 	contextPkg   = protogen.GoImportPath("context")
-	protohttpPkg = protogen.GoImportPath("github.com/go-weft/weft/protohttp")
-	whttpPkg     = protogen.GoImportPath("github.com/go-weft/weft/transport/http")
+	protohttpPkg = protogen.GoImportPath("github.com/ritwikmitra/go-weft/protohttp")
+	whttpPkg     = protogen.GoImportPath("github.com/ritwikmitra/go-weft/transport/http")
 )
 
 // route is one HTTP binding of one method.

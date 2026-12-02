@@ -17,9 +17,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/go-weft/weft"
-	"github.com/go-weft/weft/config"
-	"github.com/go-weft/weft/transport"
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/config"
+	"github.com/ritwikmitra/go-weft/transport"
 )
 
 // Config is the HTTP server configuration. Every field has a default.

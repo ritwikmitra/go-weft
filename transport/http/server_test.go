@@ -10,10 +10,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-weft/weft"
-	"github.com/go-weft/weft/config"
-	"github.com/go-weft/weft/transport"
-	whttp "github.com/go-weft/weft/transport/http"
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/config"
+	"github.com/ritwikmitra/go-weft/transport"
+	whttp "github.com/ritwikmitra/go-weft/transport/http"
 )
 
 type greetReq struct{ Name string }

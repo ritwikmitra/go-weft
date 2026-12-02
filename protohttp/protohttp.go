@@ -20,7 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
-	"github.com/go-weft/weft"
+	"github.com/ritwikmitra/go-weft"
 )
 
 // Options used for every request and reply. Unknown JSON fields are ignored

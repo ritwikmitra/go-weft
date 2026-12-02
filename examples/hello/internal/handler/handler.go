@@ -5,9 +5,9 @@ package handler
 import (
 	"context"
 
-	"github.com/go-weft/weft"
+	"github.com/ritwikmitra/go-weft"
 
-	hellov1 "github.com/go-weft/weft/examples/hello/gen/hello/v1"
+	hellov1 "github.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1"
 )
 
 // HelloService implements hellov1.HelloServiceServer.

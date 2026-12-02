@@ -39,7 +39,7 @@ Unused features add nothing to your binary: each heavy dependency lives in its o
 
 | Module | Depends on |
 |---|---|
-| `github.com/go-weft/weft` (core) | standard library + `go.yaml.in/yaml/v3` |
+| `github.com/ritwikmitra/go-weft` (core) | standard library + `go.yaml.in/yaml/v3` |
 | `.../protohttp` | core + `google.golang.org/protobuf` |
 | `.../transport/grpc` | core + `google.golang.org/grpc` |
 | `.../cmd/protoc-gen-weft-http` | protobuf + googleapis annotations (build tool only) |

@@ -7,7 +7,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	"github.com/go-weft/weft"
+	"github.com/ritwikmitra/go-weft"
 )
 
 // ErrorDomain is the ErrorInfo domain set on errors sent by weft services.

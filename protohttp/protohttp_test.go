@@ -8,8 +8,8 @@ import (
 	"google.golang.org/protobuf/types/known/apipb"
 	"google.golang.org/protobuf/types/known/typepb"
 
-	"github.com/go-weft/weft"
-	"github.com/go-weft/weft/protohttp"
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/protohttp"
 )
 
 func TestPathAndQuery(t *testing.T) {

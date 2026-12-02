@@ -16,7 +16,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/go-weft/weft/catalog"
+	"github.com/ritwikmitra/go-weft/catalog"
 )
 
 // finding is one problem reported by `weft check`.

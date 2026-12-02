@@ -4,7 +4,7 @@ package hello.v1;
 
 import "google/api/annotations.proto";
 
-option go_package = "github.com/go-weft/weft/examples/hello/gen/hello/v1;hellov1";
+option go_package = "github.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1;hellov1";
 
 // HelloService is the hello API.
 service HelloService {
