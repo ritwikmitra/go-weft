@@ -3,9 +3,9 @@ module {{.Module}}
 go 1.26.0
 
 require (
-	github.com/ritwikmitra/go-weft v0.0.0
-	github.com/ritwikmitra/go-weft/protohttp v0.0.0
-	github.com/ritwikmitra/go-weft/transport/grpc v0.0.0
+	github.com/ritwikmitra/go-weft {{.WeftVersion}}
+	github.com/ritwikmitra/go-weft/protohttp {{.WeftVersion}}
+	github.com/ritwikmitra/go-weft/transport/grpc {{.WeftVersion}}
 )
 {{- if .WeftReplace}}
 

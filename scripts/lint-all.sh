@@ -2,7 +2,6 @@
 # Run golangci-lint in every module.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export GOWORK=off
 root=$(pwd)
 status=0
 while read -r m; do

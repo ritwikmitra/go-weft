@@ -29,6 +29,7 @@ type serviceData struct {
 	Service          string // "OrderApi"
 	WeftReplace      string // relative path to a local weft checkout, or ""
 	ToolsWeftReplace string
+	WeftVersion      string // version required for every weft module, e.g. "v0.1.0"
 }
 
 type step struct {
@@ -39,7 +40,7 @@ type step struct {
 }
 
 func newCmd(g *globals) *cobra.Command {
-	var module, weftReplace string
+	var module, weftReplace, weftVersion string
 	var noGen bool
 	c := &cobra.Command{
 		Use:   "new NAME",
@@ -49,7 +50,8 @@ defaults, a handler with tests and an AGENTS.md. Unless --no-gen is set it
 then installs the code-generation tools, runs ` + "`weft gen`" + `, tidies modules
 and builds.
 
-Until weft is published, point --weft-replace at a local checkout:
+The service depends on the same weft version as this CLI. To develop weft
+itself, point --weft-replace at a local checkout instead:
   weft new orders --weft-replace ~/src/go-weft`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -86,6 +88,13 @@ Until weft is published, point --weft-replace at a local checkout:
 				// With -modfile, relative replace paths resolve from the module
 				// root (the service directory), not from tools/.
 				d.ToolsWeftReplace = d.WeftReplace
+				d.WeftVersion = "v0.0.0"
+			} else {
+				v, err := resolveWeftVersion(weftVersion)
+				if err != nil {
+					return err
+				}
+				d.WeftVersion = v
 			}
 			files, err := render(target, d)
 			if err != nil {
@@ -106,7 +115,7 @@ Until weft is published, point --weft-replace at a local checkout:
 						_, err := run(target, stream, "go", "get", "-modfile=tools/go.mod", "-tool",
 							"google.golang.org/protobuf/cmd/protoc-gen-go@latest",
 							"google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest",
-							"github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http")
+							"github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http@"+d.WeftVersion)
 						return err
 					}},
 					{"weft gen", func() error { _, err := generate(target, stream, ""); return err }},
@@ -142,7 +151,8 @@ Until weft is published, point --weft-replace at a local checkout:
 		},
 	}
 	c.Flags().StringVar(&module, "module", "", "Go module path (default example.com/NAME)")
-	c.Flags().StringVar(&weftReplace, "weft-replace", "", "path to a local weft checkout to use via replace directives")
+	c.Flags().StringVar(&weftReplace, "weft-replace", "", "path to a local weft checkout to use via replace directives (for developing weft itself)")
+	c.Flags().StringVar(&weftVersion, "weft-version", "", "weft version to depend on (default: this CLI's version, or the latest release for a local build)")
 	c.Flags().BoolVar(&noGen, "no-gen", false, "only write files; skip tool install, code generation and build")
 	return c
 }
@@ -215,4 +225,26 @@ func relPath(dir, target string) string {
 		r = "./" + r
 	}
 	return r
+}
+
+const weftModule = "github.com/ritwikmitra/go-weft"
+
+// resolveWeftVersion picks the weft version a new service depends on: the
+// flag, else the version this CLI was installed at (all weft modules are
+// released together), else the latest published release.
+func resolveWeftVersion(flag string) (string, error) {
+	if flag != "" {
+		if !strings.HasPrefix(flag, "v") {
+			flag = "v" + flag
+		}
+		return flag, nil
+	}
+	if v := cliVersion(); strings.HasPrefix(v, "v") {
+		return v, nil
+	}
+	out, err := run(os.TempDir(), false, "go", "list", "-m", "-f", "{{.Version}}", weftModule+"@latest")
+	if err != nil {
+		return "", fmt.Errorf("cannot find the latest weft release (pass --weft-version or --weft-replace): %w", err)
+	}
+	return strings.TrimSpace(out), nil
 }

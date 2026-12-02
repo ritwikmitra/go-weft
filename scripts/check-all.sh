@@ -2,7 +2,6 @@
 # Format, vet and test every module (race detector on). Used by CI.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export GOWORK=off
 status=0
 while read -r m; do
   echo "==> $m"

@@ -41,11 +41,23 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version: "1.27.x"
-      - run: go build -o "$RUNNER_TEMP/weft" .
-        working-directory: cmd/weft
-        env:
-          GOWORK: "off"
+      - run: go build -o "$RUNNER_TEMP/weft" ./cmd/weft
       - run: '"$RUNNER_TEMP/weft" check -C examples/hello --skip lint'
+
+  scaffold:
+    name: weft new (fresh service from this commit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+      - run: go build -o "$RUNNER_TEMP/weft" ./cmd/weft
+      - name: Scaffold, generate, build
+        working-directory: ${{ runner.temp }}
+        run: ./weft new demo --module example.com/demo --weft-replace "$GITHUB_WORKSPACE"
+      - name: weft check
+        run: '"$RUNNER_TEMP/weft" check -C "$RUNNER_TEMP/demo" --skip lint'
 
   size:
     name: binary size budget

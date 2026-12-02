@@ -4,7 +4,9 @@ Notes for people and AI agents changing the framework itself. For working on a s
 
 ## Rules
 
-- **The core module stays lean.** `github.com/ritwikmitra/go-weft` may import only the standard library, `golang.org/x/*` and `go.yaml.in/yaml/v3`. Anything heavier goes in its own module with its own `go.mod` and a `replace` back to the core.
+- **The core module stays lean.** `github.com/ritwikmitra/go-weft` may import only the standard library, `golang.org/x/*` and `go.yaml.in/yaml/v3`. Anything heavier goes in its own module with its own `go.mod`.
+- **No `replace` directives in published modules** (`go install ...@version` rejects them). Local development uses `go.work`. Only `examples/` may use `replace`.
+- **All modules release together** with `scripts/release.sh vX.Y.Z`.
 - **No `init()` registration and no blank imports.** Features are wired with explicit options.
 - **No reflection on request paths.** Reflection is fine at startup (config).
 - **Every option has a default** (`default:"..."` tag) and a `doc:"..."` tag.
@@ -37,5 +39,6 @@ go build -o bin/weft ./cmd/weft && bin/weft check -C examples/hello
 After changing the scaffold templates, regenerate the example:
 
 ```sh
+go build -o bin/weft ./cmd/weft
 rm -rf examples/hello && (cd examples && ../bin/weft new hello --module github.com/ritwikmitra/go-weft/examples/hello --weft-replace ..)
 ```

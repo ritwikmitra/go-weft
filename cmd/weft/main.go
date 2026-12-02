@@ -8,11 +8,19 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime/debug"
 
 	"github.com/spf13/cobra"
 )
 
-const version = "0.1.0-dev"
+// cliVersion is the module version this binary was built from: "v0.1.0"
+// after `go install .../cmd/weft@v0.1.0`, "(devel)" for a local build.
+func cliVersion() string {
+	if bi, ok := debug.ReadBuildInfo(); ok && bi.Main.Version != "" {
+		return bi.Main.Version
+	}
+	return "(devel)"
+}
 
 type globals struct {
 	json bool
@@ -44,7 +52,7 @@ func main() {
 		Use:   "version",
 		Short: "Print the CLI version",
 		RunE: func(*cobra.Command, []string) error {
-			return g.print(map[string]string{"version": version}, "weft "+version)
+			return g.print(map[string]string{"version": cliVersion()}, "weft "+cliVersion())
 		},
 	})
 	if err := root.Execute(); err != nil {

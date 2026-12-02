@@ -2,20 +2,23 @@
 
 *Weave resilient services.* An opinionated Go microservice framework for people and AI agents, inspired by go-zero, go-kratos and go-zero-looklook. The design and library choices are in [framework-preferences.md](framework-preferences.md).
 
-> Status: **milestone 1** (core). Not published yet; use a local checkout with `--weft-replace`.
+> Status: **milestone 1** (core).
 
 ## Quickstart
 
+Requires Go 1.26 or later. Nothing else: buf and the protoc plugins are installed per service with `go tool`.
+
 ```sh
-go build -o bin/weft ./cmd/weft            # build the CLI
-bin/weft new orders --weft-replace .       # scaffold, generate, build
+go install github.com/ritwikmitra/go-weft/cmd/weft@latest
+
+weft new orders --module github.com/you/orders   # scaffold, generate, build
 cd orders
-go run ./cmd/orders                        # HTTP :8080, gRPC :9090, admin :9091
-curl localhost:8080/v1/hello/Ada           # {"message":"Hello, Ada!"}
-weft check --json                          # gofmt, vet, gen drift, tests, lint
+go run ./cmd/orders                              # HTTP :8080, gRPC :9090, admin :9091
+curl localhost:8080/v1/hello/Ada                 # {"message":"Hello, Ada!"}
+weft check                                       # gofmt, vet, gen drift, tests, lint
 ```
 
-`examples/hello` is a service generated this way and checked in CI.
+The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way.
 
 ## What milestone 1 includes
 
@@ -65,7 +68,22 @@ scripts/bench.sh        # benchmarks; compare runs with benchstat
 scripts/size-budget.sh  # stripped example binary vs budget
 ```
 
-`go.work` ties the modules together for editors. Each module also has `replace` directives, so commands work per module with `GOWORK=off` (the scripts and the CLI set this).
+Local development uses `go.work`, which points every module at your checkout; published modules carry no `replace` directives, so `go install ...@version` works. To try templates against your checkout:
+
+```sh
+go build -o bin/weft ./cmd/weft
+bin/weft new demo --weft-replace .   # replace directives → this checkout
+```
+
+### Releasing
+
+All modules are released together at one version:
+
+```sh
+scripts/release.sh v0.2.0
+```
+
+It tags the root module (`v0.2.0`), tidies the sub-modules against it, then tags each sub-module (`protohttp/v0.2.0`, `transport/grpc/v0.2.0`, `cmd/protoc-gen-weft-http/v0.2.0`, `cmd/weft/v0.2.0`).
 
 ## Not yet (later milestones)
 

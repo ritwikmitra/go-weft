@@ -7,7 +7,7 @@ go 1.26.0
 
 tool github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http
 
-require github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http v0.0.0
+require github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http {{.WeftVersion}}
 {{- if .ToolsWeftReplace}}
 
 replace github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http => {{.ToolsWeftReplace}}/cmd/protoc-gen-weft-http

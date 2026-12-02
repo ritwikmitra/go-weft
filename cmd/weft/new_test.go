@@ -12,7 +12,7 @@ import (
 func TestRender(t *testing.T) {
 	dir := t.TempDir()
 	d := serviceData{Name: "order-api", Module: "example.com/order-api", ProtoPkg: "order_api", GoPkg: "orderapi",
-		Service: camel("order-api"), WeftReplace: "../weft", ToolsWeftReplace: "../weft"}
+		Service: camel("order-api"), WeftReplace: "../weft", ToolsWeftReplace: "../weft", WeftVersion: "v0.0.0"}
 	files, err := render(dir, d)
 	if err != nil {
 		t.Fatal(err)
