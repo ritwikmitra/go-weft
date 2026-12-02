@@ -1,0 +1,41 @@
+# Service configuration. Every key has a default; list them all with
+#   weft config defaults
+# Override any key with WEFT_<KEY> environment variables or --set key=value.
+app:
+  name: greeter
+  log:
+    format: text   # json in production
+
+# Telemetry is off until an OTLP endpoint is set; `weft dev run` sets it to
+# the local Grafana stack. In Kubernetes point it at the collector, e.g.
+#   telemetry:
+#     endpoint: otel-collector.observability:4317
+
+# Service mesh (Istio ambient). `weft gen` writes the Namespace, Service,
+# identity and least-privilege policies to deploy/gen/mesh/. Only the
+# services listed in callers may call this one, e.g.
+#   mesh:
+#     callers: [web, billing.finance]   # name (same namespace) or name.namespace
+#     gateway:
+#       hosts: [api.example.com]        # expose HTTP through the weft gateway
+#       paths: [/v1/greeter]
+
+# Postgres: migrations in db/migrations run at startup; queries in
+# db/queries become gen/db with `weft gen` (sqlc). `weft dev up` starts a
+# local server and creates this database. In production set
+# WEFT_POSTGRES_URL from a secret.
+postgres:
+  url: postgres://postgres:postgres@localhost:5432/greeter?sslmode=disable
+
+# NATS JetStream. The stream is created at startup to hold the service's
+# subjects and their dead-letter subjects (<subject>.dlq).
+nats:
+  stream: GREETER
+  subjects: ["greeter.>"]
+
+# Caches: each entry only lists what it changes; see the cache.Config keys
+# in `weft config schema`. Redis (or Valkey) is the shared tier.
+caches:
+  greetings:
+    ttl: 1m
+    soft_ttl: 50s

@@ -22,7 +22,7 @@ import (
 )
 
 func TestSayHello(t *testing.T) {
-	s := handler.NewHelloService()
+	s := handler.NewHelloService(handler.Deps{})
 	res, err := s.SayHello(context.Background(), &hellov1.SayHelloRequest{Name: "Ada"})
 	if err != nil || res.GetMessage() != "Hello, Ada!" {
 		t.Fatalf("got %v, %v", res, err)
@@ -39,7 +39,7 @@ func TestSayHelloOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv := whttp.NewServer(cfg)
-	hellov1.RegisterHelloServiceHTTPServer(srv, handler.NewHelloService())
+	hellov1.RegisterHelloServiceHTTPServer(srv, handler.NewHelloService(handler.Deps{}))
 
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/hello/Ada", nil))
@@ -55,7 +55,7 @@ func TestSayHelloOverGRPC(t *testing.T) {
 	}
 	lis := bufconn.Listen(1 << 20)
 	srv := wgrpc.NewServer(cfg, wgrpc.Listener(lis))
-	hellov1.RegisterHelloServiceServer(srv, handler.NewHelloService())
+	hellov1.RegisterHelloServiceServer(srv, handler.NewHelloService(handler.Deps{}))
 	go func() { _ = srv.Start(context.Background()) }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)

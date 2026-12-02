@@ -1,0 +1,19 @@
+# Generated code goes to gen/ and is never edited by hand. `weft check`
+# fails if gen/ is out of date (WEFT1301).
+version: v2
+clean: true
+inputs:
+  - directory: api
+    # weft/v1/options.proto only declares options; generating Go for it in
+    # every service would register it twice when one service imports another.
+    exclude_paths: [api/weft]
+plugins:
+  - local: [go, tool, -modfile=tools/go.mod, protoc-gen-go]
+    out: gen
+    opt: paths=source_relative
+  - local: [go, tool, -modfile=tools/go.mod, protoc-gen-go-grpc]
+    out: gen
+    opt: paths=source_relative
+  - local: [go, tool, -modfile=tools/go.mod, protoc-gen-weft-http]
+    out: gen
+    opt: paths=source_relative

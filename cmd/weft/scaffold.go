@@ -25,12 +25,19 @@ type serviceData struct {
 	WeftReplace      string // relative path to a local weft checkout, or ""
 	ToolsWeftReplace string
 	WeftVersion      string // version required for every weft module, e.g. "v0.1.0"
+	With             features
 }
+
+// Stream is the NATS JetStream stream for the service's subjects:
+// "order-api" becomes "ORDER_API".
+func (d serviceData) Stream() string { return strings.ToUpper(d.ProtoPkg) }
 
 // render writes the service templates into target and returns the paths
 // written, relative to target. Templates are executed with d, renamed for
 // the service (proto package, cmd directory, .gitignore) and Go files are
-// gofmt-ed. It fails on the first template or write error.
+// gofmt-ed. A template that renders to nothing but space (a feature the
+// service does not use) is skipped. It fails on the first template or
+// write error.
 func render(target string, d serviceData) ([]string, error) {
 	var files []string
 	err := fs.WalkDir(templates, "templates/service", func(p string, e fs.DirEntry, err error) error {
@@ -38,19 +45,19 @@ func render(target string, d serviceData) ([]string, error) {
 			return err
 		}
 		rel := strings.TrimSuffix(strings.TrimPrefix(p, "templates/service/"), ".tmpl")
-		switch rel {
-		case "api/proto/service.proto":
+		switch {
+		case rel == "api/proto/service.proto":
 			rel = filepath.Join("api", d.ProtoPkg, "v1", d.ProtoPkg+".proto")
-		case "cmd/main/main.go":
-			rel = filepath.Join("cmd", d.Name, "main.go")
-		case "gitignore":
+		case strings.HasPrefix(rel, "cmd/main/"):
+			rel = filepath.Join("cmd", d.Name, strings.TrimPrefix(rel, "cmd/main/"))
+		case rel == "gitignore":
 			rel = ".gitignore"
 		}
 		src, err := templates.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		t, err := template.New(rel).Parse(string(src))
+		t, err := template.New(rel).Funcs(template.FuncMap{"join": strings.Join}).Parse(string(src))
 		if err != nil {
 			return fmt.Errorf("template %s: %w", p, err)
 		}
@@ -59,6 +66,9 @@ func render(target string, d serviceData) ([]string, error) {
 			return fmt.Errorf("template %s: %w", p, err)
 		}
 		content := buf.Bytes()
+		if len(bytes.TrimSpace(content)) == 0 {
+			return nil
+		}
 		if strings.HasSuffix(rel, ".go") {
 			if content, err = format.Source(content); err != nil {
 				return fmt.Errorf("template %s: gofmt: %w", p, err)

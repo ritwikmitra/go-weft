@@ -2,7 +2,7 @@
 
 *Weave resilient services.* An opinionated Go microservice framework for people and AI agents, inspired by go-zero, go-kratos and go-zero-looklook. The design and library choices are in [framework-preferences.md](framework-preferences.md).
 
-> Status: **milestone 4** (core, telemetry, resilience and load protection, mesh).
+> Status: **milestone 5** (core, telemetry, resilience and load protection, mesh, messaging and data).
 
 ## Quickstart
 
@@ -17,13 +17,33 @@ go run ./cmd/orders                              # HTTP :8080, gRPC :9090, admin
 curl localhost:8080/v1/hello/Ada                 # {"message":"Hello, Ada!"}
 weft check                                       # gofmt, vet, gen drift, tests, lint
 weft dev run                                     # same service + Grafana on :3000 (needs Docker or Podman)
+weft new greeter --with postgres,nats,redis      # + Postgres (sqlc, goose), NATS events via an outbox, a Redis-backed cache
+weft dev up                                      # Grafana + local Postgres, NATS, Valkey containers
 weft platform install                            # Istio ambient + Gateway API in the current cluster (kubectl, helm)
 kubectl apply -k deploy/gen/mesh                 # the service's namespace, Service, identity and policies
 ```
 
-The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way.
+The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way, and `examples/greeter` one generated `--with postgres,nats,redis`.
 
 ## What's included
+
+### Milestone 5: messaging and data
+
+| Piece | Where | Notes |
+|---|---|---|
+| Pub/sub | `pubsub` (core) | `Publish`, `Subscribe(subject, group, handler)`; a `weft.Server`. CloudEvents `ce-*` headers, message IDs for deduplication, retries with doubling backoff, dead-letter subject `<subject>.dlq` after `max_deliveries` (or at once for `pubsub.Permanent`), panic recovery, handler timeout. Same behaviour on every broker; `pubsub.NewMemory()` for tests |
+| NATS (default) | `pubsub/nats` | JetStream; creates the stream (and dead-letter subjects) at startup and again after a reconnect to a server that lost it; durable pull consumers, recreated if deleted; `Nats-Msg-Id` deduplication; `NewBroadcaster` for cache invalidation; `Unwrap()` → `jetstream.JetStream` |
+| Kafka | `pubsub/kafka` | franz-go; creates topics; a failed message is retried in place, holding only its partition; offsets committed for handled records only; `Unwrap()` → `*kgo.Client` |
+| Outbox | `outbox` (core) + `data/postgres` | `Enqueue` in the business transaction, `outbox.Relay` publishes in order (one relay at a time, by advisory lock) and keeps the message ID, so a crash causes a duplicate, never a loss |
+| Postgres | `data/postgres` | pgx v5 pool from config, readiness check, goose migrations from `embed.FS` under an advisory lock, `Unwrap()` for sqlc |
+| SQL code generation | `weft gen` | Runs sqlc when the service has `sqlc.yaml` (pinned in `tools/sqlc.mod`); `weft check` reports drift in `gen/db` |
+| Cache | `cache` (core) | `cache.New(name, cfg, cache.Options{Source, L1, L2, Broadcast})`: per-key coalescing, distributed lease, stale-while-revalidate (`soft_ttl`), XFetch early refresh, TTL jitter, tombstones (`negative_ttl`), `stale_if_error`, L2 breaker and `l2_timeout`, `Invalidate` across replicas, `GetMany` with batching |
+| Cache tiers | `cache/otter`, `cache/redis`, `cache/natskv` | otter v2 in process; Redis or Valkey (go-redis v9) with `SET NX PX` leases and Lua release; NATS KV with per-key TTL (nats-server 2.11+) |
+| Telemetry | `tel.PubSub(driver)`, `tel.CacheObserver()` | Producer and consumer spans in one trace across the broker (also through the outbox), `messaging.*.duration` histograms, `weft.cache.events` and `weft.cache.load.duration` |
+| Scaffolding | `weft new --with postgres,nats\|kafka,redis` | Config, wiring (`cmd/<svc>/wiring.go`), migrations, queries and an example flow: record a greeting, enqueue its event, consume it, serve the count through the cache |
+| Local infrastructure | `weft dev up\|status\|down` | Starts Postgres 17, NATS 2.12, Kafka 4.1 or Valkey 8 for the weft modules in `go.mod`, waits until each serves, creates the service's database |
+
+Verified with `examples/greeter` (two replicas) on Postgres 17, NATS 2.12 and Valkey 8, and the Kafka variant on Kafka 4.1. Counts stay consistent across replicas, and each event is handled once per group. While NATS is down, events wait in the outbox and are published when it returns, also when the new server has lost its streams. While Valkey is paused, requests still answer in about 250 ms from the database. One trace covers the HTTP request, the relayed publish and the handler. Redis and the broker are not readiness checks: every replica shares them, so failing readiness would take the whole service down.
 
 ### Milestone 4: mesh
 
@@ -92,10 +112,16 @@ Unused features add nothing to your binary: each heavy dependency lives in its o
 | `.../protohttp` | core + `google.golang.org/protobuf` (also `weftpb`, the registered `weft.v1` options) |
 | `.../transport/grpc` | core + `google.golang.org/grpc` |
 | `.../otel` | core + OpenTelemetry SDK, OTLP exporters, otelslog, otelgrpc, otelhttp |
+| `.../pubsub/nats` | core + `nats.go` |
+| `.../pubsub/kafka` | core + `franz-go` |
+| `.../data/postgres` | core + `pgx/v5` + `goose/v3` |
+| `.../cache/otter` | core + `otter/v2` |
+| `.../cache/redis` | core + `go-redis/v9` |
+| `.../cache/natskv` | core + `nats.go` |
 | `.../cmd/protoc-gen-weft-http` | protobuf + googleapis annotations (build tool only) |
 | `.../cmd/weft` | core + cobra (CLI only, never linked into services) |
 
-Generated services keep code-generation tools in `tools/go.mod` (protoc plugins) and `tools/buf.mod` (buf), run with `go tool -modfile=...`, so tool dependencies never touch the service's `go.mod`.
+The core packages `pubsub`, `outbox` and `cache` use only the standard library. Generated services keep code-generation tools in `tools/go.mod` (protoc plugins), `tools/buf.mod` (buf) and, with Postgres, `tools/sqlc.mod` (sqlc), run with `go tool -modfile=...`, so tool dependencies never touch the service's `go.mod`.
 
 ## Performance (Apple M-series, Go 1.27)
 
@@ -109,6 +135,7 @@ Generated services keep code-generation tools in `tools/go.mod` (protoc plugins)
 | Telemetry middleware, trace not sampled | 540 ns/op, 4 allocs (span context, metric record) |
 | Telemetry middleware, trace sampled | 950 ns/op, 8 allocs |
 | `hello` binary, stripped | 18.4 MB: 14.0 MB core (weft adds ~1.4 MB over bare grpc-go + net/http) + 4.4 MB OpenTelemetry SDK and exporters (budget 20 MiB) |
+| `greeter` binary, stripped | 35.5 MB with pgx, goose, NATS, go-redis and otter; `hello` stays 18.4 MB because it imports none of them |
 
 ## Developing weft
 
@@ -118,6 +145,8 @@ scripts/lint-all.sh     # golangci-lint in every module
 scripts/bench.sh        # benchmarks; compare runs with benchstat
 scripts/size-budget.sh  # stripped example binary vs budget
 ```
+
+Adapter tests run against in-process servers (NATS, miniredis, kfake). The Postgres tests need a database: `WEFT_TEST_POSTGRES_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` (CI starts one); `WEFT_TEST_REDIS_URL` and `WEFT_TEST_NATS_URL` run the Redis and NATS KV tests against real servers instead.
 
 Local development uses `go.work`, which points every module at your checkout; published modules carry no `replace` directives, so `go install ...@version` works. To try templates against your checkout:
 
@@ -134,8 +163,8 @@ All modules are released together at one version:
 scripts/release.sh v0.2.0
 ```
 
-It tags the root module (`v0.2.0`), tidies the sub-modules against it, then tags each sub-module (`protohttp/v0.2.0`, `transport/grpc/v0.2.0`, `cmd/protoc-gen-weft-http/v0.2.0`, `cmd/weft/v0.2.0`).
+It tags the root module (`v0.2.0`), tidies the sub-modules against it, then tags each sub-module (`protohttp/v0.2.0`, `pubsub/nats/v0.2.0`, `cache/redis/v0.2.0`, ..., `cmd/weft/v0.2.0`).
 
 ## Not yet (later milestones)
 
-`weft/cache`, NATS/Kafka, Postgres, Deployments and the rest of the Kubernetes manifests (milestone 6), `weft mcp`. See §8 of the preferences doc.
+Deployments and the rest of the Kubernetes manifests, KEDA scaling on broker lag (milestone 6), `weft mcp`, rueidis and Bloom-filter cache adapters, MySQL. See §8 of the preferences doc.

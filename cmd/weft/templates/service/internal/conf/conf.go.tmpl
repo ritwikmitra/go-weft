@@ -5,9 +5,29 @@ package conf
 import (
 	"github.com/ritwikmitra/go-weft"
 	"github.com/ritwikmitra/go-weft/admin"
+{{- if .With.Redis}}
+	"github.com/ritwikmitra/go-weft/cache"
+	"github.com/ritwikmitra/go-weft/cache/redis"
+	"github.com/ritwikmitra/go-weft/config"
+{{- end}}
+{{- if .With.Postgres}}
+	"github.com/ritwikmitra/go-weft/data/postgres"
+{{- end}}
 	"github.com/ritwikmitra/go-weft/load"
 	"github.com/ritwikmitra/go-weft/mesh"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
+{{- if .With.Outbox}}
+	"github.com/ritwikmitra/go-weft/outbox"
+{{- end}}
+{{- if .With.PubSub}}
+	"github.com/ritwikmitra/go-weft/pubsub"
+{{- end}}
+{{- if .With.Kafka}}
+	"github.com/ritwikmitra/go-weft/pubsub/kafka"
+{{- end}}
+{{- if .With.NATS}}
+	natsps "github.com/ritwikmitra/go-weft/pubsub/nats"
+{{- end}}
 	"github.com/ritwikmitra/go-weft/resilience"
 	whttp "github.com/ritwikmitra/go-weft/transport/http"
 	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
@@ -24,6 +44,27 @@ type Config struct {
 	// Dependencies configures a load.Guard per downstream dependency
 	// (database, external API): timeout, bulkhead, rate limit, breaker.
 	Dependencies load.Dependencies `yaml:"dependencies" doc:"Per-dependency guards, e.g. {postgres: {max_concurrency: 32}}; omitted fields take load.GuardConfig defaults."`
+{{- if .With.Postgres}}
+	Postgres     postgres.Config   `yaml:"postgres"`
+{{- end}}
+{{- if .With.PubSub}}
+	PubSub       pubsub.Config     `yaml:"pubsub"`
+{{- end}}
+{{- if .With.NATS}}
+	NATS         natsps.Config     `yaml:"nats"`
+{{- end}}
+{{- if .With.Kafka}}
+	Kafka        kafka.Config      `yaml:"kafka"`
+{{- end}}
+{{- if .With.Outbox}}
+	Outbox       outbox.Config     `yaml:"outbox"`
+{{- end}}
+{{- if .With.Redis}}
+	Redis        redis.Config      `yaml:"redis"`
+	// Caches holds each cache's policy by name; an entry only lists what
+	// it changes from the cache.Config defaults.
+	Caches config.Map[cache.Config] `yaml:"caches" doc:"Cache policies by name, e.g. {greetings: {ttl: 1m}}; omitted fields take cache.Config defaults."`
+{{- end}}
 	// Mesh is read by `weft gen`, which writes the Kubernetes and Istio
 	// resources in deploy/gen/mesh/; the service does not use it at run time.
 	Mesh mesh.Config `yaml:"mesh"`

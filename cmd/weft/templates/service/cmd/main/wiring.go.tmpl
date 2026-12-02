@@ -1,0 +1,182 @@
+{{- if or .With.Postgres .With.PubSub .With.Redis -}}
+package main
+
+import (
+	"context"
+	"log/slog"
+	"slices"
+
+	"github.com/ritwikmitra/go-weft"
+{{- if .With.Redis}}
+{{- if .With.Postgres}}
+	"github.com/ritwikmitra/go-weft/cache"
+	"github.com/ritwikmitra/go-weft/cache/otter"
+{{- end}}
+	"github.com/ritwikmitra/go-weft/cache/redis"
+{{- end}}
+{{- if .With.Postgres}}
+	"github.com/ritwikmitra/go-weft/data/postgres"
+{{- end}}
+	"github.com/ritwikmitra/go-weft/health"
+	weftotel "github.com/ritwikmitra/go-weft/otel"
+{{- if .With.Outbox}}
+	"github.com/ritwikmitra/go-weft/outbox"
+{{- end}}
+{{- if .With.PubSub}}
+	"github.com/ritwikmitra/go-weft/pubsub"
+{{- end}}
+{{- if .With.Kafka}}
+	"github.com/ritwikmitra/go-weft/pubsub/kafka"
+{{- end}}
+{{- if .With.NATS}}
+	natsps "github.com/ritwikmitra/go-weft/pubsub/nats"
+{{- end}}
+
+	"{{.Module}}/internal/conf"
+	"{{.Module}}/internal/handler"
+{{- if .With.Postgres}}
+	"{{.Module}}/db/migrations"
+{{- if .With.Redis}}
+	"{{.Module}}/gen/db"
+{{- end}}
+{{- end}}
+)
+
+// wiring connects the infrastructure configured in service.yaml. It
+// collects the handler's clients (deps), what the App runs (servers, which
+// stop after the transports) and what main closes on exit (closers).
+type wiring struct {
+	cfg     conf.Config
+	tel     *weftotel.Telemetry
+	logger  *slog.Logger
+	checker *health.Checker
+	deps    handler.Deps
+	servers []weft.Server
+	closers []func()
+{{- if .With.NATS}}
+	broker  *natsps.Driver
+{{- end}}
+}
+
+// connect opens every client. On failure it stops what it already opened.
+func (w *wiring) connect(ctx context.Context) error {
+	for _, step := range []func(context.Context) error{
+{{- if .With.Postgres}}
+		w.postgres,
+{{- end}}
+{{- if .With.PubSub}}
+		w.pubsub,
+{{- end}}
+{{- if .With.Redis}}
+		w.cache,
+{{- end}}
+	} {
+		if err := step(ctx); err != nil {
+			for _, s := range slices.Backward(w.servers) {
+				_ = s.Stop(ctx)
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+// close runs the closers, last opened first.
+func (w *wiring) close() {
+	for _, c := range slices.Backward(w.closers) {
+		c()
+	}
+}
+{{- if .With.Postgres}}
+
+// postgres opens the pool and applies the migrations in db/migrations.
+func (w *wiring) postgres(ctx context.Context) error {
+	pg, err := postgres.Open(ctx, w.cfg.Postgres)
+	if err != nil {
+		return err
+	}
+	w.servers = append(w.servers, pg) // its Stop closes the pool
+	if _, err := pg.Migrate(ctx, migrations.FS); err != nil {
+		return err
+	}
+	w.checker.AddCheck("postgres", pg.Check)
+	w.deps.DB = pg
+	return nil
+}
+{{- end}}
+{{- if .With.PubSub}}
+
+// pubsub connects to the broker and starts publishing and consuming.
+{{- if .With.Outbox}} The
+// outbox relay publishes the events the handler stores with its data.
+{{- end}}
+func (w *wiring) pubsub(ctx context.Context) error {
+{{- if .With.NATS}}
+	broker, err := natsps.Connect(ctx, w.cfg.NATS)
+{{- else}}
+	broker, err := kafka.Connect(ctx, w.cfg.Kafka)
+{{- end}}
+	if err != nil {
+		return err
+	}
+	inst, err := w.tel.PubSub(w.cfg.PubSub.Driver)
+	if err != nil {
+		_ = broker.Close()
+		return err
+	}
+	ps := pubsub.New(broker, w.cfg.PubSub, pubsub.Source(w.cfg.App.Name), pubsub.Logger(w.logger), pubsub.Instrument(inst))
+	// Not a readiness check: every replica shares the broker, so failing
+	// readiness would take them all out of service at once.
+	w.servers = append(w.servers, ps) // its Stop closes the broker connection
+{{- if .With.Outbox}}
+	w.servers = append(w.servers, outbox.NewRelay(w.deps.DB.Outbox(), ps, w.cfg.Outbox).WithLogger(w.logger))
+{{- end}}
+	w.deps.PubSub = ps
+{{- if .With.NATS}}
+	w.broker = broker
+{{- end}}
+	return nil
+}
+{{- end}}
+{{- if .With.Redis}}
+
+// cache connects to Redis
+{{- if .With.Postgres}} and builds the greetings cache: otter in
+// process, Redis shared, the database behind both. Invalidations reach the
+// other replicas over {{if .With.NATS}}NATS{{else}}Redis pub/sub{{end}}.
+{{- else}}, the shared tier for caches built with cache.New.
+{{- end}}
+func (w *wiring) cache(ctx context.Context) error {
+	rdb, err := redis.Connect(ctx, w.cfg.Redis)
+	if err != nil {
+		return err
+	}
+	// Not a readiness check: the cache serves from memory and the source
+	// while Redis is down.
+	w.closers = append(w.closers, func() { _ = rdb.Close() })
+{{- if .With.Postgres}}
+	obs, err := w.tel.CacheObserver()
+	if err != nil {
+		return err
+	}
+	c := w.cfg.Caches.Get("greetings")
+	greetings, err := cache.New("greetings", c, cache.Options[string, int64]{
+		Source:    db.New(w.deps.DB.Unwrap()).CountGreetings,
+		L1:        otter.New[int64](c.L1.MaxEntries),
+		L2:        rdb,
+		Broadcast: {{if .With.NATS}}natsps.NewBroadcaster(w.broker.Conn()){{else}}rdb{{end}},
+		Observer:  obs,
+		Logger:    w.logger,
+	})
+	if err != nil {
+		return err
+	}
+	w.closers = append(w.closers, greetings.Close)
+	w.deps.Greetings = greetings
+{{- else}}
+	w.deps.Redis = rdb
+{{- end}}
+	return nil
+}
+{{- end}}
+{{- end}}

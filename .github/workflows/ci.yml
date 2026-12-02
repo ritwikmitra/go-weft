@@ -15,6 +15,15 @@ jobs:
     strategy:
       matrix:
         go: ["1.26.x", "1.27.x"]
+    services:
+      postgres: # data/postgres integration tests
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      WEFT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -34,7 +43,7 @@ jobs:
       - run: scripts/lint-all.sh
 
   example:
-    name: weft check (examples/hello)
+    name: weft check (examples)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -43,6 +52,7 @@ jobs:
           go-version: "1.27.x"
       - run: go build -o "$RUNNER_TEMP/weft" ./cmd/weft
       - run: '"$RUNNER_TEMP/weft" check -C examples/hello --skip lint'
+      - run: '"$RUNNER_TEMP/weft" check -C examples/greeter --skip lint'
 
   scaffold:
     name: weft new (fresh service from this commit)

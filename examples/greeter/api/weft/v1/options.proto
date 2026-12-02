@@ -1,0 +1,50 @@
+// weft options: behaviour declared next to the method it applies to.
+//
+// This file is part of the weft framework. `weft gen` keeps it in sync with
+// the CLI version; do not edit it. No code is generated from it.
+syntax = "proto3";
+
+package weft.v1;
+
+import "google/protobuf/descriptor.proto";
+
+// Services import this package from protoc-gen-go output; it only registers
+// the option types.
+option go_package = "github.com/ritwikmitra/go-weft/protohttp/weftpb;weftpb";
+
+// Policy declares how weft protects a method. On a service it sets the
+// default for every method; a method's own option overrides the fields it
+// sets. Anything left unset comes from service.yaml (`resilience`).
+//
+//   rpc GetOrder(GetOrderRequest) returns (Order) {
+//     option (weft.v1.method) = {timeout: "300ms", idempotent: true, rate_limit: 500};
+//   }
+message Policy {
+  // Server timeout, e.g. "300ms" or "2s". Clients built with the generated
+  // policies use it as the call deadline. Default: resilience.timeout.
+  string timeout = 1;
+  // Whether the method is safe to retry. Clients retry idempotent methods
+  // on UNAVAILABLE within the retry budget. Default: true for methods bound
+  // to HTTP GET, false otherwise.
+  optional bool idempotent = 2;
+  // Requests per second each instance accepts; excess requests fail with
+  // RESOURCE_EXHAUSTED. 0 means no limit.
+  double rate_limit = 3;
+  // Burst size for rate_limit. 0 means max(1, rate_limit).
+  uint32 burst = 4;
+  // Concurrent requests each instance runs; excess requests fail with
+  // RESOURCE_EXHAUSTED. 0 means no limit.
+  uint32 max_concurrency = 5;
+  // Critical methods are never load-shed.
+  optional bool critical = 6;
+}
+
+extend google.protobuf.MethodOptions {
+  // Policy for one method.
+  Policy method = 51201;
+}
+
+extend google.protobuf.ServiceOptions {
+  // Default policy for every method of the service.
+  Policy service = 51202;
+}

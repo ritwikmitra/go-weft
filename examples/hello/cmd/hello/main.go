@@ -64,7 +64,7 @@ func run(cfg conf.Config) error {
 		middleware.Logging(logger),
 		resilience.Server(cfg.Resilience, resilience.Methods(hellov1.HelloServicePolicies)),
 	}
-	svc := handler.NewHelloService()
+	svc := handler.NewHelloService(handler.Deps{})
 
 	httpSrv := whttp.NewServer(cfg.Transport.HTTP, whttp.Middleware(mw...), whttp.Logger(logger))
 	hellov1.RegisterHelloServiceHTTPServer(httpSrv, svc)

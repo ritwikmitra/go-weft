@@ -5,10 +5,17 @@ go 1.26.0
 
 use (
 	.
+	./cache/natskv
+	./cache/otter
+	./cache/redis
 	./cmd/protoc-gen-weft-http
 	./cmd/weft
+	./data/postgres
+	./examples/greeter
 	./examples/hello
 	./otel
 	./protohttp
+	./pubsub/kafka
+	./pubsub/nats
 	./transport/grpc
 )

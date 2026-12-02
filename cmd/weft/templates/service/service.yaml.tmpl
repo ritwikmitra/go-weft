@@ -19,3 +19,37 @@ app:
 #     gateway:
 #       hosts: [api.example.com]        # expose HTTP through the weft gateway
 #       paths: [/v1/{{.Name}}]
+{{- if .With.Postgres}}
+
+# Postgres: migrations in db/migrations run at startup; queries in
+# db/queries become gen/db with `weft gen` (sqlc). `weft dev up` starts a
+# local server and creates this database. In production set
+# WEFT_POSTGRES_URL from a secret.
+postgres:
+  url: postgres://postgres:postgres@localhost:5432/{{.ProtoPkg}}?sslmode=disable
+{{- end}}
+{{- if .With.NATS}}
+
+# NATS JetStream. The stream is created at startup to hold the service's
+# subjects and their dead-letter subjects (<subject>.dlq).
+nats:
+  stream: {{.Stream}}
+  subjects: ["{{.Name}}.>"]
+{{- end}}
+{{- if .With.Kafka}}
+
+pubsub:
+  driver: kafka
+# Topics (and their .dlq topics) are created at startup if missing.
+kafka:
+  topics: [{{.Name}}.greeted]
+{{- end}}
+{{- if .With.Redis}}
+
+# Caches: each entry only lists what it changes; see the cache.Config keys
+# in `weft config schema`. Redis (or Valkey) is the shared tier.
+caches:
+  greetings:
+    ttl: 1m
+    soft_ttl: 50s
+{{- end}}

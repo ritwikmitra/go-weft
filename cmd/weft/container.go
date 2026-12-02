@@ -45,7 +45,8 @@ func devState(rt, image string) devStatus {
 }
 
 // devUp starts the stack's container, creating it if absent, and waits
-// up to o.wait for Grafana to answer. Errors are WEFT1403 and name the
+// up to o.wait for Grafana to answer, then does the same for the service's
+// infrastructure containers (startDeps). Errors are WEFT1403 and name the
 // command that shows the container's logs.
 func devUp(g *globals, o *devOpts) (devStatus, error) {
 	rt, err := containerRuntime(o.runtime)
@@ -68,7 +69,9 @@ func devUp(g *globals, o *devOpts) (devStatus, error) {
 	if err := waitHTTP("http://localhost:3000/api/health", o.wait); err != nil {
 		return devStatus{}, fmt.Errorf("telemetry stack not ready after %s (WEFT1403): %w; see `%s logs %s`", o.wait, err, rt, lgtmContainer)
 	}
-	return devState(rt, o.image), nil
+	st := devState(rt, o.image)
+	st.Deps, err = o.startDeps(g, rt, serviceDeps("."))
+	return st, err
 }
 
 // waitHTTP polls url once a second until it answers 200 OK, returning the
@@ -92,14 +95,22 @@ func waitHTTP(url string, timeout time.Duration) error {
 	return last
 }
 
+// humanDev is the text form of a devStatus: the stack, then each
+// infrastructure container.
 func humanDev(st devStatus) string {
+	var b strings.Builder
 	if st.State != "running" {
-		return fmt.Sprintf("%s: %s", st.Container, st.State)
-	}
-	return fmt.Sprintf(`%s: running (%s)
+		fmt.Fprintf(&b, "%s: %s", st.Container, st.State)
+	} else {
+		fmt.Fprintf(&b, `%s: running (%s)
   Grafana    %s  (anonymous admin; Explore → Tempo, Loki, Prometheus)
   OTLP gRPC  %s
   OTLP HTTP  %s`, st.Container, st.Image, st.Grafana, st.OTLPGRPC, st.OTLPHTTP)
+	}
+	for _, d := range st.Deps {
+		fmt.Fprintf(&b, "\n%s: %s %s (%s)", d.Container, d.State, d.Address, d.Image)
+	}
+	return b.String()
 }
 
 // firstLine returns the first line of out after trimming surrounding space.

@@ -13,15 +13,17 @@ import (
 // HelloService implements hellov1.HelloServiceServer.
 type HelloService struct {
 	hellov1.UnimplementedHelloServiceServer
+	deps Deps
 }
 
-// NewHelloService creates the service.
-func NewHelloService() *HelloService { return &HelloService{} }
+// NewHelloService creates the service with the clients in d.
+func NewHelloService(d Deps) *HelloService { return &HelloService{deps: d} }
 
 // SayHello greets a person by name.
 func (s *HelloService) SayHello(_ context.Context, req *hellov1.SayHelloRequest) (*hellov1.SayHelloResponse, error) {
 	if req.GetName() == "" {
 		return nil, weft.NewError(weft.CodeInvalidArgument, "NAME_REQUIRED", "name is required")
 	}
-	return &hellov1.SayHelloResponse{Message: "Hello, " + req.GetName() + "!"}, nil
+	msg := "Hello, " + req.GetName() + "!"
+	return &hellov1.SayHelloResponse{Message: msg}, nil
 }

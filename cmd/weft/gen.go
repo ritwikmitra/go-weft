@@ -14,7 +14,7 @@ import (
 func genCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "gen",
-		Short: "Generate gen/ from the protos and deploy/gen/mesh/ from the mesh config",
+		Short: "Generate gen/ from the protos and SQL queries, and deploy/gen/mesh/ from the mesh config",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			files, err := generate(".", !g.json, "")
@@ -26,17 +26,29 @@ func genCmd(g *globals) *cobra.Command {
 	}
 }
 
-// generate runs generateProtos and then generateMesh, and returns the
+// generate runs generateCode and then generateMesh, and returns the
 // paths of every generated file. With outBase set, output goes under
 // outBase instead of dir (used by `weft check` to detect drift without
 // touching the service).
 func generate(dir string, stream bool, outBase string) ([]string, error) {
-	files, err := generateProtos(dir, stream, outBase)
+	files, err := generateCode(dir, stream, outBase)
 	if err != nil {
 		return nil, err
 	}
 	mesh, err := generateMesh(dir, outBase)
 	return append(files, mesh...), err
+}
+
+// generateCode generates the Go code in gen/: from the protos (buf, which
+// first empties gen/) and then from the SQL queries (sqlc, when the
+// service has a sqlc.yaml). The service need not build yet.
+func generateCode(dir string, stream bool, outBase string) ([]string, error) {
+	files, err := generateProtos(dir, stream, outBase)
+	if err != nil {
+		return nil, err
+	}
+	sql, err := generateSQL(dir, stream, outBase)
+	return append(files, sql...), err
 }
 
 // generateProtos runs buf in dir, writing gen/ (under outBase if set), and

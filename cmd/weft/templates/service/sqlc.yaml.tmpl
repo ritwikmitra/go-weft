@@ -1,0 +1,15 @@
+{{- if .With.Postgres -}}
+# sqlc compiles the queries in db/queries, checked against the schema the
+# migrations build, into type-safe Go in gen/db. `weft gen` runs it;
+# `weft check` fails if gen/db is out of date.
+version: "2"
+sql:
+  - engine: postgresql
+    schema: db/migrations
+    queries: db/queries
+    gen:
+      go:
+        package: db
+        out: gen/db
+        sql_package: pgx/v5
+{{- end}}

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -31,6 +32,9 @@ type devStatus struct {
 	Grafana   string `json:"grafana,omitempty"`
 	OTLPGRPC  string `json:"otlp_grpc,omitempty"`
 	OTLPHTTP  string `json:"otlp_http,omitempty"`
+	// Deps are the containers for the service's infrastructure
+	// (postgres, nats, kafka, redis), found from its go.mod.
+	Deps []depStatus `json:"deps,omitempty"`
 }
 
 // devCmd is `weft dev` and its subcommands; --runtime, --image and --wait
@@ -39,12 +43,17 @@ func devCmd(g *globals) *cobra.Command {
 	o := &devOpts{}
 	c := &cobra.Command{
 		Use:   "dev",
-		Short: "Run a local telemetry stack (Grafana, Prometheus, Tempo, Loki, Pyroscope) and the service",
+		Short: "Run a local telemetry stack, the service's infrastructure and the service",
 		Long: `Local development with telemetry. Uses the grafana/otel-lgtm image: one
 container with an OpenTelemetry Collector, Prometheus, Tempo, Loki, Pyroscope
 and Grafana. Needs Docker or Podman.
 
+In a service that uses weft/data/postgres, weft/pubsub/nats, weft/pubsub/kafka
+or weft/cache/redis, it also starts Postgres, NATS, Kafka or Valkey on their
+usual ports, where the service's default config expects them.
+
   weft dev up       start the stack (Grafana on :3000, OTLP on :4317 and :4318)
+                    and the service's infrastructure
   weft dev run      start the stack, then go run the service with telemetry on
   weft dev status   show whether the stack is running
   weft dev down     remove the stack's container`,
@@ -82,6 +91,9 @@ func devStatusCmd(g *globals, o *devOpts) *cobra.Command {
 				return err
 			}
 			st := devState(rt, o.image)
+			for _, d := range serviceDeps(".") {
+				st.Deps = append(st.Deps, depState(rt, d))
+			}
 			return g.print(st, humanDev(st))
 		},
 	}
@@ -90,24 +102,27 @@ func devStatusCmd(g *globals, o *devOpts) *cobra.Command {
 func devDownCmd(g *globals, o *devOpts) *cobra.Command {
 	return &cobra.Command{
 		Use:   "down",
-		Short: "Stop and remove the telemetry stack's container (its data is discarded)",
+		Short: "Stop and remove the telemetry stack's and infrastructure containers (their data is discarded)",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			rt, err := containerRuntime(o.runtime)
 			if err != nil {
 				return err
 			}
-			if devState(rt, o.image).State != "absent" {
-				if _, err := run(".", false, rt, "rm", "-f", lgtmContainer); err != nil {
-					return err
-				}
+			removed, err := removeContainers(rt, append([]string{lgtmContainer}, depContainers()...))
+			if err != nil {
+				return err
 			}
-			st := devStatus{Container: lgtmContainer, Image: o.image, State: "absent"}
-			return g.print(st, "weft-lgtm removed")
+			msg := "nothing to remove"
+			if len(removed) > 0 {
+				msg = "removed " + strings.Join(removed, ", ")
+			}
+			return g.print(map[string]any{"removed": removed}, msg)
 		},
 	}
 }
 
+// devRunCmd is `weft dev run`: devUp, then the service in the foreground.
 func devRunCmd(g *globals, o *devOpts) *cobra.Command {
 	var cmdDir string
 	c := &cobra.Command{

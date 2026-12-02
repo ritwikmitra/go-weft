@@ -4,16 +4,16 @@ go 1.26.0
 
 require (
 	github.com/ritwikmitra/go-weft {{.WeftVersion}}
-	github.com/ritwikmitra/go-weft/otel {{.WeftVersion}}
-	github.com/ritwikmitra/go-weft/protohttp {{.WeftVersion}}
-	github.com/ritwikmitra/go-weft/transport/grpc {{.WeftVersion}}
+{{- range .With.Modules}}
+	github.com/ritwikmitra/go-weft/{{.}} {{$.WeftVersion}}
+{{- end}}
 )
 {{- if .WeftReplace}}
 
 replace (
 	github.com/ritwikmitra/go-weft => {{.WeftReplace}}
-	github.com/ritwikmitra/go-weft/otel => {{.WeftReplace}}/otel
-	github.com/ritwikmitra/go-weft/protohttp => {{.WeftReplace}}/protohttp
-	github.com/ritwikmitra/go-weft/transport/grpc => {{.WeftReplace}}/transport/grpc
+{{- range .With.Modules}}
+	github.com/ritwikmitra/go-weft/{{.}} => {{$.WeftReplace}}/{{.}}
+{{- end}}
 )
 {{- end}}

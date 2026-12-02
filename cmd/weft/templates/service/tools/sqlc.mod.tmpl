@@ -1,0 +1,7 @@
+{{- if .With.Postgres -}}
+// sqlc, kept in its own modfile so its dependencies never move the other
+// tools. `weft gen` runs it with `go tool -modfile=tools/sqlc.mod sqlc`.
+module {{.Module}}/tools/sqlc
+
+go 1.26.0
+{{- end}}

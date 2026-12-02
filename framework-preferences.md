@@ -166,18 +166,19 @@ resilience:
 telemetry: { exporter: otlp, sample_ratio: 0.1, log_level: info }
 dependencies:              # weft/load guard per dependency (core)
   fx-api: { timeout: 800ms, max_concurrency: 50, rate: 100/s, breaker: sre }
-caches:                    # only if you import weft/cache
+caches:                    # only if you import weft/cache; tiers are wired in code
   users:
-    l1: { driver: otter, max_entries: 10000, ttl: 30s }
-    l2: { driver: redis, ttl: 10m }
-    jitter: 0.1
+    ttl: 10m               # valid this long; L2 keeps it ttl + stale_if_error
     soft_ttl: 8m           # serve stale + refresh in background after this
     stale_if_error: 30m
     negative_ttl: 30s
+    jitter: 0.1
     lease: 2s
     early_refresh: xfetch  # xfetch | none
-    invalidate_via: nats   # nats | none
-pubsub: { driver: nats }   # nats | kafka
+    l2_timeout: 250ms      # a slow L2 counts as a miss and trips its breaker
+    version: 1             # bump to invalidate the whole cache
+    l1: { max_entries: 10000, ttl: 30s }
+pubsub: { driver: nats, max_deliveries: 5, backoff: 1s, max_backoff: 1m, dead_letter: .dlq }   # nats | kafka
 mesh: { provider: istio-ambient, waypoint: auto, callers: [], gateway: { hosts: [] } }
 ```
 
@@ -272,10 +273,11 @@ getRate := load.New(fx.GetRate,                 // func(ctx, Currency) (Rate, er
 #### `weft/cache` (add-on): tiered read-through cache
 
 ```go
-users := cache.New[UserID, *User]("users",      // policy comes from service.yaml → caches.users
-    cache.Loader(q.GetUser),  cache.BulkLoader(q.GetUsers),
-    cache.L1(otter.New()),    cache.L2(redis.New(rdb)),
-)
+c := cfg.Caches.Get("users")                    // policy from service.yaml → caches.users
+users, err := cache.New("users", c, cache.Options[UserID, *User]{
+    Source: q.GetUser, BulkSource: q.GetUsers,  // one of the two
+    L1: otter.New[*User](c.L1.MaxEntries), L2: rdb, Broadcast: natsps.NewBroadcaster(nc),
+})
 u, err := users.Get(ctx, id)        // or GetMany(ctx, ids)
 users.Invalidate(ctx, id)           // after a write
 ```
@@ -435,7 +437,7 @@ users.Invalidate(ctx, id)           // after a write
 2. ✅ **Telemetry** (2026-12-02): `weft/otel`, slog bridge, RED metrics, `weft dev` with otel-lgtm. Export is off until `telemetry.endpoint` is set; the OTel SDK adds ~4.4 MB to a service binary, so the size budget is now 20 MiB.
 3. ✅ **Resilience and load protection** (2026-12-02): breaker, shedder, retry budget, limiter, all driven by proto annotations, plus `weft/load` (coalescing, batching, per-dependency guards). The breaker does not count locally rejected calls (as go-zero), so it recovers within one window. The `weft.v1` options are read from the request's descriptors by `protoc-gen-weft-http`, which also writes the policies; a separate `protoc-gen-weft` plugin can come later.
 4. ✅ **Mesh** (2026-12-02): `weft platform install` (Gateway API v1.6.3, Istio 1.32.1 ambient via Helm, shared ingress Gateway, `defaultHttpRetryPolicy.attempts: 0`) and `deploy/gen/mesh/` from `weft gen`: ambient Namespace, ServiceAccount, Service, PeerAuthentication STRICT, deny-by-default AuthorizationPolicy, a per-namespace waypoint for gRPC services, HTTPRoute. Allowed callers come from the callee's `mesh.callers`, not from callers' `dependencies:`: a caller-written ALLOW policy would let any team grant itself access and would switch the callee to deny-by-default without its owner knowing. Deployments wait for milestone 6.
-5. **Messaging and data:** `weft/pubsub` with NATS (default) and Kafka adapters, outbox, pgx with sqlc and goose, `weft/cache` with otter, redis and natskv backends, leases, and NATS invalidation.
+5. ✅ **Messaging and data** (2026-12-02): `weft/pubsub` (core) with NATS JetStream (default) and Kafka (franz-go) adapters, `weft/outbox` with a Postgres store, `weft/data/postgres` (pgx v5, goose migrations under an advisory lock), sqlc run by `weft gen`, `weft/cache` (core) with otter, redis and natskv tiers, leases, and invalidation over NATS or Redis pub/sub. `weft new --with postgres,nats|kafka,redis` scaffolds the wiring and `weft dev up` starts the local infrastructure. Cache tiers are wired in code (`cache.Options`), so the config holds only policy: no `l1.driver`, `l2.driver` or `invalidate_via` keys. Kafka redelivers a failed message in place (it cannot delay one message), holding its partition. Redis and the broker are not readiness checks, because every replica shares them. The default L2 codec is JSON (set `Options.Codec` for proto). Not yet: the rueidis and Bloom-filter adapters, zstd for large values, and spans per cache tier (events and load times are metrics).
 6. **Deployment:** ko, Kustomize, Argo CD and Rollouts with SLO gates, KEDA, PGO pipeline.
 7. **Agent layer:** `weft mcp`, generated `AGENTS.md`, service MCP tools. (`--json` and `weft explain` start in milestone 1.)
 8. **Adapters:** connect, zap/zerolog, sonic, vtproto, otter, rueidis, River/asynq/Temporal, casbin/OpenFGA/OPA, Linkerd/Cilium.

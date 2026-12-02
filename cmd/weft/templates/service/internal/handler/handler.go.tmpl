@@ -4,6 +4,9 @@ package handler
 
 import (
 	"context"
+{{- if .With.Postgres}}
+	"fmt"
+{{- end}}
 
 	"github.com/ritwikmitra/go-weft"
 
@@ -13,15 +16,36 @@ import (
 // {{.Service}}Service implements {{.GoPkg}}v1.{{.Service}}ServiceServer.
 type {{.Service}}Service struct {
 	{{.GoPkg}}v1.Unimplemented{{.Service}}ServiceServer
+	deps Deps
 }
 
-// New{{.Service}}Service creates the service.
-func New{{.Service}}Service() *{{.Service}}Service { return &{{.Service}}Service{} }
+// New{{.Service}}Service creates the service with the clients in d.
+func New{{.Service}}Service(d Deps) *{{.Service}}Service { return &{{.Service}}Service{deps: d} }
 
 // SayHello greets a person by name.
-func (s *{{.Service}}Service) SayHello(_ context.Context, req *{{.GoPkg}}v1.SayHelloRequest) (*{{.GoPkg}}v1.SayHelloResponse, error) {
+{{- if .With.Postgres}} With a database it records the greeting
+// and says how many the person has had.
+{{- else if .With.PubSub}} It publishes a greeted event.
+{{- end}}
+func (s *{{.Service}}Service) SayHello({{if or .With.Postgres .With.PubSub}}ctx{{else}}_{{end}} context.Context, req *{{.GoPkg}}v1.SayHelloRequest) (*{{.GoPkg}}v1.SayHelloResponse, error) {
 	if req.GetName() == "" {
 		return nil, weft.NewError(weft.CodeInvalidArgument, "NAME_REQUIRED", "name is required")
 	}
-	return &{{.GoPkg}}v1.SayHelloResponse{Message: "Hello, " + req.GetName() + "!"}, nil
+	msg := "Hello, " + req.GetName() + "!"
+{{- if .With.Postgres}}
+	if s.deps.DB != nil {
+		n, err := s.recordGreeting(ctx, req.GetName())
+		if err != nil {
+			return nil, err
+		}
+		msg += fmt.Sprintf(" Greetings so far: %d.", n)
+	}
+{{- else if .With.PubSub}}
+	if s.deps.PubSub != nil {
+		if err := s.deps.PubSub.Publish(ctx, greetedEvent(req.GetName())); err != nil {
+			return nil, err
+		}
+	}
+{{- end}}
+	return &{{.GoPkg}}v1.SayHelloResponse{Message: msg}, nil
 }

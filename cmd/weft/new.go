@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -16,6 +17,7 @@ var nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 // newFlags are the options of `weft new`.
 type newFlags struct {
 	module, weftReplace, weftVersion string
+	with                             []string
 	noGen                            bool
 }
 
@@ -30,6 +32,14 @@ func newCmd(g *globals) *cobra.Command {
 defaults, a handler with tests and an AGENTS.md. Unless --no-gen is set it
 then installs the code-generation tools, runs ` + "`weft gen`" + `, tidies modules
 and builds.
+
+--with adds infrastructure, wired in main.go with its config in service.yaml
+and used by the example handler:
+  postgres  pgx pool, goose migrations (db/migrations), sqlc queries (db/queries -> gen/db)
+  nats      pubsub on NATS JetStream (or kafka: pubsub on Kafka); with postgres
+            events go through the transactional outbox
+  redis     tiered cache: otter in process, Redis or Valkey shared
+` + "`weft dev up`" + ` starts local containers for them.
 
 The service depends on the same weft version as this CLI. To develop weft
 itself, point --weft-replace at a local checkout instead:
@@ -53,6 +63,9 @@ itself, point --weft-replace at a local checkout instead:
 				}
 			}
 			next := []string{"cd " + d.Name, "go run ./cmd/" + d.Name, "curl localhost:8080/v1/hello/Ada", "weft check"}
+			if d.With != (features{}) {
+				next = slices.Insert(next, 1, "weft dev up   # local "+strings.Join(d.With.Names(), ", "))
+			}
 			return g.print(map[string]any{"dir": target, "files": files, "steps": steps, "next": next},
 				fmt.Sprintf("Created %s (%d files).\n\nNext:\n  %s", target, len(files), strings.Join(next, "\n  ")))
 		},
@@ -60,6 +73,7 @@ itself, point --weft-replace at a local checkout instead:
 	c.Flags().StringVar(&f.module, "module", "", "Go module path (default example.com/NAME)")
 	c.Flags().StringVar(&f.weftReplace, "weft-replace", "", "path to a local weft checkout to use via replace directives (for developing weft itself)")
 	c.Flags().StringVar(&f.weftVersion, "weft-version", "", "weft version to depend on (default: this CLI's version, or the latest release for a local build)")
+	c.Flags().StringSliceVar(&f.with, "with", nil, "infrastructure to add: "+strings.Join(featureNames, ", ")+" (comma-separated)")
 	c.Flags().BoolVar(&f.noGen, "no-gen", false, "only write files; skip tool install, code generation and build")
 	return c
 }
@@ -71,7 +85,12 @@ func planService(name string, f newFlags) (serviceData, string, error) {
 	if !nameRE.MatchString(name) {
 		return serviceData{}, "", fmt.Errorf("invalid name %q: use lower-case letters, digits and hyphens, starting with a letter", name)
 	}
+	with, err := parseFeatures(f.with)
+	if err != nil {
+		return serviceData{}, "", err
+	}
 	d := serviceData{
+		With:     with,
 		Name:     name,
 		Module:   f.module,
 		ProtoPkg: strings.ReplaceAll(name, "-", "_"),
@@ -125,13 +144,20 @@ func setupSteps(g *globals, target string, d serviceData) []namedStep {
 				"github.com/bufbuild/buf/cmd/buf@latest"); err != nil {
 				return err
 			}
-			_, err := run(target, stream, "go", "get", "-modfile=tools/go.mod", "-tool",
+			if _, err := run(target, stream, "go", "get", "-modfile=tools/go.mod", "-tool",
 				"google.golang.org/protobuf/cmd/protoc-gen-go@latest",
 				"google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest",
-				weftModule+"/cmd/protoc-gen-weft-http@"+d.WeftVersion)
+				weftModule+"/cmd/protoc-gen-weft-http@"+d.WeftVersion); err != nil {
+				return err
+			}
+			if !d.With.Postgres {
+				return nil
+			}
+			_, err := run(target, stream, "go", "get", "-modfile=tools/sqlc.mod", "-tool",
+				"github.com/sqlc-dev/sqlc/cmd/sqlc@"+sqlcVersion)
 			return err
 		}},
-		{"generate code", func() error { _, err := generateProtos(target, stream, ""); return err }},
+		{"generate code", func() error { _, err := generateCode(target, stream, ""); return err }},
 		{"go mod tidy", func() error {
 			// tools/go.mod is maintained by `go get -tool`; tidying it would
 			// also scan the service's packages.

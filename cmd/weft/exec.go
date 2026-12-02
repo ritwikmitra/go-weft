@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"io"
 	"os"
@@ -29,12 +30,13 @@ func run(dir string, stream bool, name string, args ...string) (string, error) {
 	return buf.String(), nil
 }
 
-// goTool runs a code-generation tool pinned in tools/go.mod, or buf from
-// tools/buf.mod.
+// toolModfiles are the tools kept in their own modfile, so their
+// dependencies never move the versions of the others.
+var toolModfiles = map[string]string{"buf": "tools/buf.mod", "sqlc": "tools/sqlc.mod"}
+
+// goTool runs a code-generation tool pinned in tools/go.mod, or in its own
+// modfile (toolModfiles).
 func goTool(dir string, stream bool, tool string, args ...string) (string, error) {
-	modfile := "tools/go.mod"
-	if tool == "buf" {
-		modfile = "tools/buf.mod"
-	}
+	modfile := cmp.Or(toolModfiles[tool], "tools/go.mod")
 	return run(dir, stream, "go", append([]string{"tool", "-modfile=" + modfile, tool}, args...)...)
 }

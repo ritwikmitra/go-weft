@@ -1,0 +1,48 @@
+package handler
+{{- if or .With.Postgres .With.PubSub .With.Redis}}
+
+import (
+{{- if and .With.Redis .With.Postgres}}
+	"github.com/ritwikmitra/go-weft/cache"
+{{- else if .With.Redis}}
+	"github.com/ritwikmitra/go-weft/cache/redis"
+{{- end}}
+{{- if .With.Postgres}}
+	"github.com/ritwikmitra/go-weft/data/postgres"
+{{- end}}
+{{- if .With.PubSub}}
+	"github.com/ritwikmitra/go-weft/pubsub"
+{{- end}}
+)
+{{- end}}
+
+// Deps are the clients main.go wires into the handler. A nil field turns
+// its feature off, so unit tests need no infrastructure.
+{{- if not (or .With.Postgres .With.PubSub .With.Redis)}}
+type Deps struct{}
+{{- else}}
+type Deps struct {
+{{- if .With.Postgres}}
+	// DB is the Postgres pool; db.New(DB.Unwrap()) gives the sqlc queries
+	// generated from db/queries into gen/db.
+	DB *postgres.DB
+{{- end}}
+{{- if .With.PubSub}}
+	// PubSub publishes events.
+{{- if .With.Postgres}} Events about database changes go through the
+	// outbox instead (DB.Outbox().Enqueue in the same transaction), so they
+	// are published exactly when the change commits.
+{{- end}}
+	PubSub *pubsub.PubSub
+{{- end}}
+{{- if and .With.Redis .With.Postgres}}
+	// Greetings caches greeting counts by name (caches.greetings in
+	// service.yaml): otter in process, Redis shared between replicas.
+	Greetings *cache.Cache[string, int64]
+{{- else if .With.Redis}}
+	// Redis is the shared cache tier: build caches with cache.New, using it
+	// as Options.L2 and Options.Broadcast.
+	Redis *redis.Client
+{{- end}}
+}
+{{- end}}

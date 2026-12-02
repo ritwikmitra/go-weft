@@ -64,14 +64,38 @@ func run(cfg conf.Config) error {
 		middleware.Logging(logger),
 		resilience.Server(cfg.Resilience, resilience.Methods({{.GoPkg}}v1.{{.Service}}ServicePolicies)),
 	}
-	svc := handler.New{{.Service}}Service()
+{{- if or .With.Postgres .With.PubSub .With.Redis}}
+	slog.SetDefault(logger)
+	checker := health.New()
+	w := &wiring{cfg: cfg, tel: tel, logger: logger, checker: checker}
+	defer w.close()
+	if err := w.connect(ctx); err != nil {
+		return err
+	}
+	svc := handler.New{{.Service}}Service(w.deps)
+{{- if .With.PubSub}}
+	w.deps.PubSub.Subscribe(handler.GreetedSubject, "", svc.OnGreeted)
+{{- end}}
+{{- else}}
+	svc := handler.New{{.Service}}Service(handler.Deps{})
+{{- end}}
 
 	httpSrv := whttp.NewServer(cfg.Transport.HTTP, whttp.Middleware(mw...), whttp.Logger(logger))
 	{{.GoPkg}}v1.Register{{.Service}}ServiceHTTPServer(httpSrv, svc)
 
 	grpcSrv := wgrpc.NewServer(cfg.Transport.GRPC, wgrpc.Middleware(mw...), wgrpc.Logger(logger))
 	{{.GoPkg}}v1.Register{{.Service}}ServiceServer(grpcSrv, svc)
-
+{{if or .With.Postgres .With.PubSub .With.Redis}}
+	// Servers stop in reverse order: the transports first, then the
+	// infrastructure they use, then telemetry, which flushes everything
+	// recorded while draining.
+	servers := append([]weft.Server{tel, admin.NewServer(cfg.Admin, checker, logger)}, w.servers...)
+	app := weft.New(cfg.App,
+		weft.Logger(logger),
+		weft.Health(checker),
+		weft.Servers(append(servers, grpcSrv, httpSrv)...),
+	)
+{{- else}}
 	checker := health.New()
 	app := weft.New(cfg.App,
 		weft.Logger(logger),
@@ -80,5 +104,6 @@ func run(cfg conf.Config) error {
 		// everything the other servers recorded while draining.
 		weft.Servers(tel, admin.NewServer(cfg.Admin, checker, logger), grpcSrv, httpSrv),
 	)
+{{- end}}
 	return app.Run(ctx)
 }
