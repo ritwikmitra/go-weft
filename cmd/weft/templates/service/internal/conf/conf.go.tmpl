@@ -1,0 +1,32 @@
+// Package conf defines the service configuration. Every field has a
+// default; see `weft config defaults`.
+package conf
+
+import (
+	"time"
+
+	"github.com/go-weft/weft"
+	"github.com/go-weft/weft/admin"
+	whttp "github.com/go-weft/weft/transport/http"
+	wgrpc "github.com/go-weft/weft/transport/grpc"
+)
+
+// Config is the root configuration, loaded from service.yaml, WEFT_*
+// environment variables and --set flags.
+type Config struct {
+	App        weft.Config  `yaml:"app"`
+	Transport  Transport    `yaml:"transport"`
+	Admin      admin.Config `yaml:"admin"`
+	Resilience Resilience   `yaml:"resilience"`
+}
+
+// Transport configures the HTTP and gRPC servers.
+type Transport struct {
+	HTTP whttp.Config `yaml:"http"`
+	GRPC wgrpc.Config `yaml:"grpc"`
+}
+
+// Resilience holds request-level protection settings.
+type Resilience struct {
+	Timeout time.Duration `yaml:"timeout" default:"1s" doc:"Default per-request timeout."`
+}

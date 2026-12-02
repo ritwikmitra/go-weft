@@ -1,0 +1,97 @@
+package grpc_test
+
+import (
+	"context"
+	"errors"
+	"net"
+	"testing"
+	"time"
+
+	ggrpc "google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+
+	"github.com/go-weft/weft"
+	"github.com/go-weft/weft/config"
+	"github.com/go-weft/weft/transport"
+	wgrpc "github.com/go-weft/weft/transport/grpc"
+)
+
+func start(t *testing.T, mw ...weft.Middleware) healthpb.HealthClient {
+	t.Helper()
+	var cfg wgrpc.Config
+	if err := config.ApplyDefaults(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	lis := bufconn.Listen(1 << 20)
+	s := wgrpc.NewServer(cfg, wgrpc.Listener(lis), wgrpc.Middleware(mw...))
+	go func() { _ = s.Start(context.Background()) }()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = s.Stop(ctx)
+	})
+	conn, err := wgrpc.NewClient("passthrough:///bufnet",
+		ggrpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return healthpb.NewHealthClient(conn)
+}
+
+func TestMiddlewareSeesGRPCTransport(t *testing.T) {
+	var op, tenant string
+	var kind transport.Kind
+	c := start(t, func(next weft.Handler) weft.Handler {
+		return func(ctx context.Context, req any) (any, error) {
+			tr, _ := transport.FromServerContext(ctx)
+			op, kind, tenant = tr.Operation(), tr.Kind(), tr.RequestHeader().Get("X-Tenant")
+			return next(ctx, req)
+		}
+	})
+	ctx := metadata.AppendToOutgoingContext(context.Background(), "x-tenant", "acme")
+	var res *healthpb.HealthCheckResponse
+	var err error
+	for range 50 { // wait for Start to flip status to SERVING
+		if res, err = c.Check(ctx, &healthpb.HealthCheckRequest{}); err == nil && res.Status == healthpb.HealthCheckResponse_SERVING {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if err != nil || res.Status != healthpb.HealthCheckResponse_SERVING {
+		t.Fatalf("health = %v, %v", res, err)
+	}
+	if op != "/grpc.health.v1.Health/Check" || kind != transport.KindGRPC || tenant != "acme" {
+		t.Fatalf("op=%q kind=%q tenant=%q", op, kind, tenant)
+	}
+}
+
+func TestMiddlewareErrorBecomesWeftErrorOnClient(t *testing.T) {
+	c := start(t, func(weft.Handler) weft.Handler {
+		return func(context.Context, any) (any, error) {
+			return nil, weft.NewError(weft.CodePermissionDenied, "NO_ACCESS", "denied").WithMetadata("scope", "orders.read")
+		}
+	})
+	_, err := c.Check(context.Background(), &healthpb.HealthCheckRequest{})
+	var we *weft.Error
+	if !errors.As(err, &we) || we.Code != weft.CodePermissionDenied || we.Reason != "NO_ACCESS" || we.Metadata["scope"] != "orders.read" {
+		t.Fatalf("err = %#v", err)
+	}
+}
+
+func TestToStatus(t *testing.T) {
+	if s, _ := status.FromError(wgrpc.ToStatus(errors.New("secret"))); s.Code() != codes.Internal || s.Message() != "internal error" {
+		t.Fatalf("got %v", s)
+	}
+	orig := status.Error(codes.Unavailable, "x")
+	if !errors.Is(wgrpc.ToStatus(orig), orig) {
+		t.Fatal("status error not passed through")
+	}
+	if wgrpc.ToStatus(nil) != nil {
+		t.Fatal("nil not preserved")
+	}
+}

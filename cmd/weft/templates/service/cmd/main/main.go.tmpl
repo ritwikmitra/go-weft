@@ -1,0 +1,61 @@
+// Command {{.Name}} runs the {{.Name}} service.
+//
+//	go run ./cmd/{{.Name}}                          # uses service.yaml if present
+//	go run ./cmd/{{.Name}} --set transport.http.addr=:8081
+//	go run ./cmd/{{.Name}} --print-config effective
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/go-weft/weft"
+	"github.com/go-weft/weft/admin"
+	"github.com/go-weft/weft/config"
+	"github.com/go-weft/weft/health"
+	"github.com/go-weft/weft/middleware"
+	whttp "github.com/go-weft/weft/transport/http"
+	wgrpc "github.com/go-weft/weft/transport/grpc"
+
+	{{.GoPkg}}v1 "{{.Module}}/gen/{{.ProtoPkg}}/v1"
+	"{{.Module}}/internal/conf"
+	"{{.Module}}/internal/handler"
+)
+
+func main() {
+	var cfg conf.Config
+	err := config.Load(&cfg, config.OptionalFile("service.yaml"), config.Args(os.Args[1:]))
+	if errors.Is(err, config.ErrExit) {
+		return
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	if err := run(cfg); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(cfg conf.Config) error {
+	logger := weft.NewLogger(cfg.App.Log, os.Stdout).With("service", cfg.App.Name)
+	mw := middleware.Defaults(logger, cfg.Resilience.Timeout)
+	svc := handler.New{{.Service}}Service()
+
+	httpSrv := whttp.NewServer(cfg.Transport.HTTP, whttp.Middleware(mw...), whttp.Logger(logger))
+	{{.GoPkg}}v1.Register{{.Service}}ServiceHTTPServer(httpSrv, svc)
+
+	grpcSrv := wgrpc.NewServer(cfg.Transport.GRPC, wgrpc.Middleware(mw...), wgrpc.Logger(logger))
+	{{.GoPkg}}v1.Register{{.Service}}ServiceServer(grpcSrv, svc)
+
+	checker := health.New()
+	app := weft.New(cfg.App,
+		weft.Logger(logger),
+		weft.Health(checker),
+		weft.Servers(admin.NewServer(cfg.Admin, checker, logger), grpcSrv, httpSrv),
+	)
+	return app.Run(context.Background())
+}

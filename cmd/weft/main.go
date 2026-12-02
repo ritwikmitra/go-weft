@@ -1,0 +1,78 @@
+// Command weft is the weft framework CLI: scaffold services, generate code,
+// check everything, and explain error codes. Every command accepts --json
+// and never prompts, so AI agents can drive it as easily as people.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/spf13/cobra"
+)
+
+const version = "0.1.0-dev"
+
+type globals struct {
+	json bool
+	dir  string
+}
+
+func main() {
+	g := &globals{}
+	root := &cobra.Command{
+		Use:           "weft",
+		Short:         "Build, check and run weft services",
+		SilenceUsage:  true,
+		SilenceErrors: true,
+		PersistentPreRunE: func(*cobra.Command, []string) error {
+			// Check and build each service on its own, as CI does, and
+			// because `go tool -modfile` does not work in workspace mode.
+			if err := os.Setenv("GOWORK", "off"); err != nil {
+				return err
+			}
+			if g.dir != "" {
+				return os.Chdir(g.dir)
+			}
+			return nil
+		},
+	}
+	root.PersistentFlags().BoolVar(&g.json, "json", false, "write machine-readable JSON to stdout")
+	root.PersistentFlags().StringVarP(&g.dir, "dir", "C", "", "run as if started in this directory")
+	root.AddCommand(newCmd(g), genCmd(g), checkCmd(g), explainCmd(g), configCmd(g), &cobra.Command{
+		Use:   "version",
+		Short: "Print the CLI version",
+		RunE: func(*cobra.Command, []string) error {
+			return g.print(map[string]string{"version": version}, "weft "+version)
+		},
+	})
+	if err := root.Execute(); err != nil {
+		var exit exitError
+		if errors.As(err, &exit) {
+			os.Exit(int(exit))
+		}
+		if g.json {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"error": err.Error()})
+		} else {
+			fmt.Fprintln(os.Stderr, "weft:", err)
+		}
+		os.Exit(1)
+	}
+}
+
+// exitError makes the process exit with a status after output has been written.
+type exitError int
+
+func (e exitError) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+
+// print writes v as JSON with --json, otherwise the human text.
+func (g *globals) print(v any, human string) error {
+	if g.json {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(v)
+	}
+	fmt.Println(human)
+	return nil
+}

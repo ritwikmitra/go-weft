@@ -1,0 +1,6 @@
+.
+protohttp
+transport/grpc
+cmd/protoc-gen-weft-http
+cmd/weft
+examples/hello

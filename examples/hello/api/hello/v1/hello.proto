@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package hello.v1;
+
+import "google/api/annotations.proto";
+
+option go_package = "github.com/go-weft/weft/examples/hello/gen/hello/v1;hellov1";
+
+// HelloService is the hello API.
+service HelloService {
+  // SayHello greets a person by name.
+  rpc SayHello(SayHelloRequest) returns (SayHelloResponse) {
+    option (google.api.http) = {get: "/v1/hello/{name}"};
+  }
+}
+
+// SayHelloRequest is the request for SayHello.
+message SayHelloRequest {
+  // Name of the person to greet.
+  string name = 1;
+}
+
+// SayHelloResponse is the response for SayHello.
+message SayHelloResponse {
+  // Greeting message.
+  string message = 1;
+}

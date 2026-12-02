@@ -46,30 +46,32 @@ Legend: ✅ default · 🔌 adapter (separate module) · ⚠️ caveat
 ### 3.1 Module layout
 
 ```
-github.com/<org>/weft                      ← CORE: depends only on the standard library and golang.org/x/{sync,time}
-github.com/<org>/weft/transport/grpc       ← grpc-go
-github.com/<org>/weft/transport/connect    ← connect-go + vanguard (adapter)
-github.com/<org>/weft/otel                 ← OpenTelemetry SDK + exporters
-github.com/<org>/weft/pubsub/nats          ← nats.go (default broker)
-github.com/<org>/weft/pubsub/kafka         ← franz-go
-github.com/<org>/weft/data/postgres        ← pgx v5
-github.com/<org>/weft/data/mysql           ← database/sql + go-sql-driver
-github.com/<org>/weft/cache/otter          ← L1 in-process (otter v2)
-github.com/<org>/weft/cache/redis          ← L2 + lease + invalidation (go-redis v9; Redis or Valkey)
-github.com/<org>/weft/cache/rueidis        ← L2 with server-assisted client-side caching
-github.com/<org>/weft/cache/natskv         ← L2 on NATS KV (no Redis needed)
-github.com/<org>/weft/cache/bloom          ← cache-penetration filter (bits-and-blooms)
-github.com/<org>/weft/codec/sonic          ← sonic JSON
-github.com/<org>/weft/codec/vtproto        ← vtprotobuf
-github.com/<org>/weft/jobs/river | asynq | temporal
-github.com/<org>/weft/authz/casbin | openfga | opa
-github.com/<org>/weft/log/zap | zerolog    ← slog handlers
-github.com/<org>/weft/cmd/weft               ← CLI + MCP server (never linked into services)
+github.com/go-weft/weft                      ← CORE: standard library, golang.org/x/{sync,time}, go.yaml.in/yaml/v3
+github.com/go-weft/weft/transport/grpc       ← grpc-go
+github.com/go-weft/weft/protohttp            ← protobuf runtime for generated HTTP handlers
+github.com/go-weft/weft/transport/connect    ← connect-go + vanguard (adapter)
+github.com/go-weft/weft/otel                 ← OpenTelemetry SDK + exporters
+github.com/go-weft/weft/pubsub/nats          ← nats.go (default broker)
+github.com/go-weft/weft/pubsub/kafka         ← franz-go
+github.com/go-weft/weft/data/postgres        ← pgx v5
+github.com/go-weft/weft/data/mysql           ← database/sql + go-sql-driver
+github.com/go-weft/weft/cache/otter          ← L1 in-process (otter v2)
+github.com/go-weft/weft/cache/redis          ← L2 + lease + invalidation (go-redis v9; Redis or Valkey)
+github.com/go-weft/weft/cache/rueidis        ← L2 with server-assisted client-side caching
+github.com/go-weft/weft/cache/natskv         ← L2 on NATS KV (no Redis needed)
+github.com/go-weft/weft/cache/bloom          ← cache-penetration filter (bits-and-blooms)
+github.com/go-weft/weft/codec/sonic          ← sonic JSON
+github.com/go-weft/weft/codec/vtproto        ← vtprotobuf
+github.com/go-weft/weft/jobs/river | asynq | temporal
+github.com/go-weft/weft/authz/casbin | openfga | opa
+github.com/go-weft/weft/log/zap | zerolog    ← slog handlers
+github.com/go-weft/weft/cmd/weft             ← CLI + MCP server (never linked into services)
+github.com/go-weft/weft/cmd/protoc-gen-weft-http ← HTTP code generator (build tool only)
 ```
 
 ### 3.2 Rules that keep binaries small
 
-1. **One Go module per heavy dependency.** You download and link only what you import. The core `go.mod` contains only the standard library plus `golang.org/x/sync` and `golang.org/x/time`.
+1. **One Go module per heavy dependency.** You download and link only what you import. The core `go.mod` contains only the standard library, `golang.org/x/sync`, `golang.org/x/time` and the YAML parser (needed for upfront config; pure Go, no dependencies).
 2. **No `init()` registration and no blank imports.** Features are wired with explicit options (`weft.WithPubSub(nats.New(cfg))`), so the linker can drop everything you don't use.
 3. **No `reflect.Method`/`MethodByName` and no `text/template` at runtime in the core.** Both prevent the linker from removing unused methods.
 4. **Code is generated only for what the spec declares.** No Kafka in `service.yaml` means no Kafka code in `gen/`.
@@ -429,7 +431,7 @@ users.Invalidate(ctx, id)           // after a write
 
 ## 8. Milestones
 
-1. **Core:** `weft.App`, `net/http` and grpc-go transports, middleware, errors, config with defaults and schema, `weft new`, `weft gen`, `weft check`. Benchmarks and size budget in CI from day one.
+1. ✅ **Core** (scaffolded 2026-12-02; see README.md): `weft.App`, `net/http` and grpc-go transports, middleware, errors, config with defaults and schema, `weft new`, `weft gen`, `weft check`. Benchmarks and size budget in CI from day one.
 2. **Telemetry:** `weft/otel`, slog bridge, RED metrics, `weft dev` with otel-lgtm.
 3. **Resilience and load protection:** breaker, shedder, retry budget, limiter, all driven by proto annotations, plus `weft/load` (coalescing, batching, per-dependency guards).
 4. **Mesh:** `weft platform install` (Istio ambient), generated waypoints, AuthorizationPolicy, Gateway, mesh retries disabled.

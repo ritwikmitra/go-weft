@@ -1,0 +1,13 @@
+// Workspace for editing all weft modules together. Each module still has
+// its own go.mod with replace directives, so CI and `go mod tidy` work
+// module by module without this file.
+go 1.26.0
+
+use (
+	.
+	./cmd/protoc-gen-weft-http
+	./cmd/weft
+	./examples/hello
+	./protohttp
+	./transport/grpc
+)

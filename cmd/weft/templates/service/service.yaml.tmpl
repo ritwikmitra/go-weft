@@ -1,0 +1,7 @@
+# Service configuration. Every key has a default; list them all with
+#   weft config defaults
+# Override any key with WEFT_<KEY> environment variables or --set key=value.
+app:
+  name: {{.Name}}
+  log:
+    format: text   # json in production

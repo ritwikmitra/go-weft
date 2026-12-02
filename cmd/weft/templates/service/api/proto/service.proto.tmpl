@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package {{.ProtoPkg}}.v1;
+
+import "google/api/annotations.proto";
+
+option go_package = "{{.Module}}/gen/{{.ProtoPkg}}/v1;{{.GoPkg}}v1";
+
+// {{.Service}}Service is the {{.Name}} API.
+service {{.Service}}Service {
+  // SayHello greets a person by name.
+  rpc SayHello(SayHelloRequest) returns (SayHelloResponse) {
+    option (google.api.http) = {get: "/v1/hello/{name}"};
+  }
+}
+
+// SayHelloRequest is the request for SayHello.
+message SayHelloRequest {
+  // Name of the person to greet.
+  string name = 1;
+}
+
+// SayHelloResponse is the response for SayHello.
+message SayHelloResponse {
+  // Greeting message.
+  string message = 1;
+}

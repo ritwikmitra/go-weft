@@ -1,0 +1,17 @@
+module {{.Module}}
+
+go 1.26.0
+
+require (
+	github.com/go-weft/weft v0.0.0
+	github.com/go-weft/weft/protohttp v0.0.0
+	github.com/go-weft/weft/transport/grpc v0.0.0
+)
+{{- if .WeftReplace}}
+
+replace (
+	github.com/go-weft/weft => {{.WeftReplace}}
+	github.com/go-weft/weft/protohttp => {{.WeftReplace}}/protohttp
+	github.com/go-weft/weft/transport/grpc => {{.WeftReplace}}/transport/grpc
+)
+{{- end}}

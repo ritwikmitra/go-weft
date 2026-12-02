@@ -1,0 +1,27 @@
+// Package handler implements the {{.Name}} API. Business logic lives here;
+// the transports in gen/ call it for both HTTP and gRPC.
+package handler
+
+import (
+	"context"
+
+	"github.com/go-weft/weft"
+
+	{{.GoPkg}}v1 "{{.Module}}/gen/{{.ProtoPkg}}/v1"
+)
+
+// {{.Service}}Service implements {{.GoPkg}}v1.{{.Service}}ServiceServer.
+type {{.Service}}Service struct {
+	{{.GoPkg}}v1.Unimplemented{{.Service}}ServiceServer
+}
+
+// New{{.Service}}Service creates the service.
+func New{{.Service}}Service() *{{.Service}}Service { return &{{.Service}}Service{} }
+
+// SayHello greets a person by name.
+func (s *{{.Service}}Service) SayHello(_ context.Context, req *{{.GoPkg}}v1.SayHelloRequest) (*{{.GoPkg}}v1.SayHelloResponse, error) {
+	if req.GetName() == "" {
+		return nil, weft.NewError(weft.CodeInvalidArgument, "NAME_REQUIRED", "name is required")
+	}
+	return &{{.GoPkg}}v1.SayHelloResponse{Message: "Hello, " + req.GetName() + "!"}, nil
+}

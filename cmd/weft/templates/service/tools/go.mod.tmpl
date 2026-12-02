@@ -1,0 +1,14 @@
+// Code-generation tools, kept out of the service's go.mod so they never
+// affect its dependencies. Run them with `go tool -modfile=tools/go.mod <tool>`;
+// `weft gen` does this for you. buf lives in tools/buf.mod.
+module {{.Module}}/tools
+
+go 1.26.0
+
+tool github.com/go-weft/weft/cmd/protoc-gen-weft-http
+
+require github.com/go-weft/weft/cmd/protoc-gen-weft-http v0.0.0
+{{- if .ToolsWeftReplace}}
+
+replace github.com/go-weft/weft/cmd/protoc-gen-weft-http => {{.ToolsWeftReplace}}/cmd/protoc-gen-weft-http
+{{- end}}
