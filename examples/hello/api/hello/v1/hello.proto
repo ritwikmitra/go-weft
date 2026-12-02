@@ -3,6 +3,7 @@ syntax = "proto3";
 package hello.v1;
 
 import "google/api/annotations.proto";
+import "weft/v1/options.proto";
 
 option go_package = "github.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1;hellov1";
 
@@ -11,6 +12,9 @@ service HelloService {
   // SayHello greets a person by name.
   rpc SayHello(SayHelloRequest) returns (SayHelloResponse) {
     option (google.api.http) = {get: "/v1/hello/{name}"};
+    // Resilience policy: see api/weft/v1/options.proto. GET routes are
+    // idempotent (retried by clients) unless declared otherwise.
+    option (weft.v1.method) = {timeout: "500ms"};
   }
 }
 

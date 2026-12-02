@@ -51,3 +51,15 @@ func TestErrorJSONRoundTrip(t *testing.T) {
 		t.Fatalf("round trip lost code/reason: %+v", out)
 	}
 }
+
+func TestServerFault(t *testing.T) {
+	faults := map[weft.Code]bool{
+		weft.CodeUnknown: true, weft.CodeDeadlineExceeded: true, weft.CodeUnimplemented: true,
+		weft.CodeInternal: true, weft.CodeUnavailable: true, weft.CodeDataLoss: true,
+	}
+	for c := weft.CodeOK; c <= weft.CodeUnauthenticated; c++ {
+		if got := c.ServerFault(); got != faults[c] {
+			t.Errorf("%s.ServerFault() = %v", c, got)
+		}
+	}
+}

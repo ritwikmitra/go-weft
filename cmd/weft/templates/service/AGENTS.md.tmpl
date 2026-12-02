@@ -6,7 +6,8 @@ A weft service. These notes are for people and AI agents working in this repo.
 
 | Path | Edit? | What |
 |---|---|---|
-| `api/{{.ProtoPkg}}/v1/*.proto` | yes | The API contract. HTTP routes come from `google.api.http` options. |
+| `api/{{.ProtoPkg}}/v1/*.proto` | yes | The API contract. HTTP routes come from `google.api.http` options, resilience policy from `weft.v1.method`. |
+| `api/weft/v1/options.proto` | **never** | weft's option definitions; `weft gen` keeps it in sync with the CLI. |
 | `service.yaml` | yes | Config. Every key has a default: `weft config defaults`. |
 | `internal/handler/` | yes | Business logic. Implements the generated `{{.Service}}ServiceServer`. |
 | `internal/conf/` | yes | Config struct. Add fields with `yaml`, `default` and `doc` tags. |
@@ -36,11 +37,42 @@ carry `trace_id`. For outgoing calls, use `tel.GRPCClient()` as a dial option an
 Custom spans and metrics: `otel.Tracer(...)` and `otel.Meter(...)` from
 `go.opentelemetry.io/otel` use the providers weft installs.
 
+## Resilience
+
+Declare per-method behaviour in the proto; `weft gen` turns it into
+`{{.Service}}ServicePolicies`, which `resilience.Server` enforces:
+
+```proto
+option (weft.v1.method) = {timeout: "300ms", idempotent: true, rate_limit: 500, max_concurrency: 64};
+```
+
+Fields: `timeout`, `idempotent` (GET routes default to true), `rate_limit` and
+`burst` (per instance), `max_concurrency`, `critical` (never load-shed). Put a
+default for the whole service in `option (weft.v1.service) = {...}`. Load
+shedding, breaker and retry settings are in `service.yaml` under `resilience`.
+
+Calling another service: `c := resilience.NewClient("orders", cfg.Resilience, ordersv1.OrdersServicePolicies)`
+then dial with `wgrpc.NewClient(target, wgrpc.Resilience(c))`: the callee's
+timeouts apply, a breaker rejects calls while it is failing, and idempotent
+methods are retried within a budget.
+
+Calling a database or external API: wrap the call with `weft/load`:
+
+```go
+guards := load.NewGuards(cfg.Dependencies, cfg.Resilience.Breaker) // once, in main
+getUser := load.New(q.GetUser, load.WithGuard(guards.Get("postgres")))
+u, err := getUser.Get(ctx, id) // concurrent Gets of one id share a query
+```
+
+`load.NewBatcher(q.GetUsers)` also groups ids requested within 1 ms into one
+query. Configure each dependency under `dependencies:` in `service.yaml`.
+
 ## Workflow for a change
 
 1. Edit the proto, then run `weft gen`.
 2. Implement the new method in `internal/handler/`.
 3. Return errors as `weft.NewError(code, "STABLE_REASON", "message")`.
+   Declare a `weft.v1.method` timeout if the default (1s) does not fit.
 4. Add a test next to the handler.
 5. Run `weft check --json` until `"ok": true`.
 

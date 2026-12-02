@@ -3,13 +3,10 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"syscall"
 	"time"
 
@@ -36,6 +33,8 @@ type devStatus struct {
 	OTLPHTTP  string `json:"otlp_http,omitempty"`
 }
 
+// devCmd is `weft dev` and its subcommands; --runtime, --image and --wait
+// apply to all of them.
 func devCmd(g *globals) *cobra.Command {
 	o := &devOpts{}
 	c := &cobra.Command{
@@ -53,8 +52,12 @@ and Grafana. Needs Docker or Podman.
 	c.PersistentFlags().StringVar(&o.runtime, "runtime", "", "container runtime: docker or podman (default: whichever is installed)")
 	c.PersistentFlags().StringVar(&o.image, "image", lgtmImage, "telemetry stack image")
 	c.PersistentFlags().DurationVar(&o.wait, "wait", 2*time.Minute, "how long to wait for the stack to become ready")
+	c.AddCommand(devUpCmd(g, o), devStatusCmd(g, o), devDownCmd(g, o), devRunCmd(g, o))
+	return c
+}
 
-	c.AddCommand(&cobra.Command{
+func devUpCmd(g *globals, o *devOpts) *cobra.Command {
+	return &cobra.Command{
 		Use:   "up",
 		Short: "Start the telemetry stack and wait until Grafana is ready",
 		Args:  cobra.NoArgs,
@@ -65,8 +68,11 @@ and Grafana. Needs Docker or Podman.
 			}
 			return g.print(st, humanDev(st))
 		},
-	})
-	c.AddCommand(&cobra.Command{
+	}
+}
+
+func devStatusCmd(g *globals, o *devOpts) *cobra.Command {
+	return &cobra.Command{
 		Use:   "status",
 		Short: "Show the telemetry stack's state",
 		Args:  cobra.NoArgs,
@@ -78,8 +84,11 @@ and Grafana. Needs Docker or Podman.
 			st := devState(rt, o.image)
 			return g.print(st, humanDev(st))
 		},
-	})
-	c.AddCommand(&cobra.Command{
+	}
+}
+
+func devDownCmd(g *globals, o *devOpts) *cobra.Command {
+	return &cobra.Command{
 		Use:   "down",
 		Short: "Stop and remove the telemetry stack's container (its data is discarded)",
 		Args:  cobra.NoArgs,
@@ -96,9 +105,12 @@ and Grafana. Needs Docker or Podman.
 			st := devStatus{Container: lgtmContainer, Image: o.image, State: "absent"}
 			return g.print(st, "weft-lgtm removed")
 		},
-	})
+	}
+}
+
+func devRunCmd(g *globals, o *devOpts) *cobra.Command {
 	var cmdDir string
-	runCmd := &cobra.Command{
+	c := &cobra.Command{
 		Use:   "run [-- service flags]",
 		Short: "Start the stack, then run the service with telemetry exported to it",
 		Long: `Starts the stack if needed, then runs ` + "`go run ./cmd/<service>`" + ` with
@@ -127,90 +139,8 @@ service's own output.`,
 			return runService(main, args)
 		},
 	}
-	runCmd.Flags().StringVar(&cmdDir, "cmd", "", "service main package (default: the only directory under ./cmd)")
-	c.AddCommand(runCmd)
+	c.Flags().StringVar(&cmdDir, "cmd", "", "service main package (default: the only directory under ./cmd)")
 	return c
-}
-
-// containerRuntime picks docker or podman and checks its daemon answers.
-func containerRuntime(want string) (string, error) {
-	candidates := []string{"docker", "podman"}
-	if want != "" {
-		candidates = []string{want}
-	}
-	for _, rt := range candidates {
-		if _, err := exec.LookPath(rt); err != nil {
-			continue
-		}
-		if out, err := exec.Command(rt, "info", "--format", "{{.ServerVersion}}").CombinedOutput(); err != nil { //nolint:gosec // rt is docker or podman
-			return "", fmt.Errorf("%s is installed but not running (WEFT1403): %s", rt, firstLine(string(out)))
-		}
-		return rt, nil
-	}
-	return "", fmt.Errorf("no container runtime found: install Docker or Podman (WEFT1403)")
-}
-
-func devState(rt, image string) devStatus {
-	st := devStatus{Container: lgtmContainer, Image: image, State: "absent"}
-	out, err := exec.Command(rt, "inspect", "--format", "{{.State.Running}} {{.Config.Image}}", lgtmContainer).Output() //nolint:gosec // fixed arguments
-	if err != nil {
-		return st
-	}
-	running, img, _ := strings.Cut(strings.TrimSpace(string(out)), " ")
-	st.Image = img
-	st.State = "stopped"
-	if running == "true" {
-		st.State = "running"
-		st.Grafana, st.OTLPGRPC, st.OTLPHTTP = "http://localhost:3000", "localhost:4317", "http://localhost:4318"
-	}
-	return st
-}
-
-func devUp(g *globals, o *devOpts) (devStatus, error) {
-	rt, err := containerRuntime(o.runtime)
-	if err != nil {
-		return devStatus{}, err
-	}
-	switch st := devState(rt, o.image); st.State {
-	case "stopped":
-		if _, err := run(".", false, rt, "start", lgtmContainer); err != nil {
-			return devStatus{}, err
-		}
-	case "absent":
-		if !g.json {
-			fmt.Fprintf(os.Stderr, "==> starting %s (%s)\n", lgtmContainer, o.image)
-		}
-		if _, err := run(".", !g.json, rt, "run", "-d", "--name", lgtmContainer,
-			"-p", "3000:3000", "-p", "4317:4317", "-p", "4318:4318", o.image); err != nil {
-			return devStatus{}, fmt.Errorf("%w (WEFT1403)", err)
-		}
-	}
-	if !g.json {
-		fmt.Fprintln(os.Stderr, "==> waiting for Grafana")
-	}
-	if err := waitHTTP("http://localhost:3000/api/health", o.wait); err != nil {
-		return devStatus{}, fmt.Errorf("telemetry stack not ready after %s (WEFT1403): %w; see `%s logs %s`", o.wait, err, rt, lgtmContainer)
-	}
-	return devState(rt, o.image), nil
-}
-
-func waitHTTP(url string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	client := &http.Client{Timeout: 2 * time.Second}
-	var last error
-	for time.Now().Before(deadline) {
-		res, err := client.Get(url)
-		if err == nil {
-			_ = res.Body.Close()
-			if res.StatusCode == http.StatusOK {
-				return nil
-			}
-			err = fmt.Errorf("status %d", res.StatusCode)
-		}
-		last = err
-		time.Sleep(time.Second)
-	}
-	return last
 }
 
 // runService runs the service in the foreground with telemetry pointed at
@@ -233,22 +163,4 @@ func runService(main string, args []string) error {
 		return err
 	}
 	return nil
-}
-
-func humanDev(st devStatus) string {
-	if st.State != "running" {
-		return fmt.Sprintf("%s: %s", st.Container, st.State)
-	}
-	return fmt.Sprintf(`%s: running (%s)
-  Grafana    %s  (anonymous admin; Explore → Tempo, Loki, Prometheus)
-  OTLP gRPC  %s
-  OTLP HTTP  %s`, st.Container, st.Image, st.Grafana, st.OTLPGRPC, st.OTLPHTTP)
-}
-
-func firstLine(s string) string {
-	s = strings.TrimSpace(s)
-	if i := strings.IndexByte(s, '\n'); i >= 0 {
-		return s[:i]
-	}
-	return s
 }

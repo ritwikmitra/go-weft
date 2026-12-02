@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 
 	"github.com/ritwikmitra/go-weft"
 	"github.com/ritwikmitra/go-weft/config"
+	"github.com/ritwikmitra/go-weft/resilience"
 	"github.com/ritwikmitra/go-weft/transport"
 	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
 )
@@ -31,6 +33,11 @@ func (testService) EmptyCall(context.Context, *testpb.Empty) (*testpb.Empty, err
 
 func start(t *testing.T, mw ...weft.Middleware) *ggrpc.ClientConn {
 	t.Helper()
+	return dial(t, serve(t, mw...))
+}
+
+func serve(t *testing.T, mw ...weft.Middleware) *bufconn.Listener {
+	t.Helper()
 	var cfg wgrpc.Config
 	if err := config.ApplyDefaults(&cfg); err != nil {
 		t.Fatal(err)
@@ -44,8 +51,14 @@ func start(t *testing.T, mw ...weft.Middleware) *ggrpc.ClientConn {
 		defer cancel()
 		_ = s.Stop(ctx)
 	})
-	conn, err := wgrpc.NewClient("passthrough:///bufnet",
-		ggrpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }))
+	return lis
+}
+
+func dial(t *testing.T, lis *bufconn.Listener, opts ...ggrpc.DialOption) *ggrpc.ClientConn {
+	t.Helper()
+	conn, err := wgrpc.NewClient("passthrough:///bufnet", append([]ggrpc.DialOption{
+		ggrpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return lis.Dial() }),
+	}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,5 +133,37 @@ func TestToStatus(t *testing.T) {
 	}
 	if wgrpc.ToStatus(nil) != nil {
 		t.Fatal("nil not preserved")
+	}
+}
+
+func TestClientResilienceRetriesIdempotent(t *testing.T) {
+	var calls atomic.Int32
+	lis := serve(t, func(next weft.Handler) weft.Handler {
+		return func(ctx context.Context, req any) (any, error) {
+			if calls.Add(1) < 3 {
+				return nil, weft.NewError(weft.CodeUnavailable, "LOAD_SHED", "busy")
+			}
+			return next(ctx, req)
+		}
+	})
+	var cfg resilience.Config
+	if err := config.ApplyDefaults(&cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Retry.BaseBackoff = time.Millisecond
+	c := resilience.NewClient("test", cfg, resilience.Policies{"/grpc.testing.TestService/EmptyCall": {Idempotent: true}})
+	conn := dial(t, lis, wgrpc.Resilience(c))
+	if _, err := testpb.NewTestServiceClient(conn).EmptyCall(context.Background(), &testpb.Empty{}); err != nil {
+		t.Fatalf("not retried: %v", err)
+	}
+	if calls.Load() != 3 {
+		t.Fatalf("%d calls", calls.Load())
+	}
+	// Not idempotent: one attempt, and the error is a *weft.Error.
+	calls.Store(0)
+	_, err := testpb.NewTestServiceClient(conn).UnaryCall(context.Background(), &testpb.SimpleRequest{})
+	var we *weft.Error
+	if !errors.As(err, &we) || calls.Load() != 1 {
+		t.Fatalf("err %v after %d calls", err, calls.Load())
 	}
 }

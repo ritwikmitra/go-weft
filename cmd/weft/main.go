@@ -22,6 +22,15 @@ func cliVersion() string {
 	return "(devel)"
 }
 
+// step is the outcome of one step of a multi-step command (weft new,
+// weft check).
+type step struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"` // pass | fail | skip
+	DurationMS int64  `json:"duration_ms"`
+	Note       string `json:"note,omitempty"`
+}
+
 type globals struct {
 	json bool
 	dir  string
@@ -73,6 +82,14 @@ func main() {
 type exitError int
 
 func (e exitError) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
+
+// progressf writes a human-readable progress line to stderr. With --json
+// it writes nothing, so the output stays one JSON document.
+func (g *globals) progressf(format string, args ...any) {
+	if !g.json {
+		fmt.Fprintf(os.Stderr, format, args...)
+	}
+}
 
 // print writes v as JSON with --json, otherwise the human text.
 func (g *globals) print(v any, human string) error {

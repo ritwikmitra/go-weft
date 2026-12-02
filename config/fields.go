@@ -150,7 +150,7 @@ func setString(v reflect.Value, s string) error {
 	// Numbers, bools, lists and maps: parse as a YAML value.
 	ptr := reflect.New(v.Type())
 	if err := yaml.Unmarshal([]byte(s), ptr.Interface()); err != nil {
-		return fmt.Errorf("cannot parse %q as %s", s, v.Type())
+		return fmt.Errorf("cannot parse %q as %s: %w", s, v.Type(), err)
 	}
 	v.Set(ptr.Elem())
 	return nil

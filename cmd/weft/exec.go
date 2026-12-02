@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -15,8 +16,8 @@ func run(dir string, stream bool, name string, args ...string) (string, error) {
 	cmd.Dir = dir
 	var buf bytes.Buffer
 	if stream {
-		cmd.Stdout = ioMulti(&buf)
-		cmd.Stderr = ioMulti(&buf)
+		cmd.Stdout = io.MultiWriter(&buf, os.Stderr)
+		cmd.Stderr = cmd.Stdout
 	} else {
 		cmd.Stdout = &buf
 		cmd.Stderr = &buf
@@ -27,15 +28,6 @@ func run(dir string, stream bool, name string, args ...string) (string, error) {
 	}
 	return buf.String(), nil
 }
-
-type teeWriter struct{ buf *bytes.Buffer }
-
-func (t teeWriter) Write(p []byte) (int, error) {
-	t.buf.Write(p)
-	return os.Stderr.Write(p)
-}
-
-func ioMulti(buf *bytes.Buffer) teeWriter { return teeWriter{buf} }
 
 // goTool runs a code-generation tool pinned in tools/go.mod, or buf from
 // tools/buf.mod.

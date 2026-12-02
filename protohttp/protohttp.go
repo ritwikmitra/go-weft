@@ -5,20 +5,14 @@
 package protohttp
 
 import (
-	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
-	"io"
-	"mime"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/reflect/protoreflect"
 
 	"github.com/ritwikmitra/go-weft"
 )
@@ -39,6 +33,7 @@ type PathVar struct {
 	Segments []string // e.g. ["{name}"] or ["shelves", "{name}"]
 }
 
+// value joins the request's values for pv's segments with "/".
 func (pv PathVar) value(r *http.Request) string {
 	if len(pv.Segments) == 1 {
 		return segment(r, pv.Segments[0])
@@ -50,6 +45,8 @@ func (pv PathVar) value(r *http.Request) string {
 	return strings.Join(parts, "/")
 }
 
+// segment returns the request's value for a {wildcard} segment, or the
+// literal segment itself.
 func segment(r *http.Request, s string) string {
 	if len(s) > 2 && s[0] == '{' && s[len(s)-1] == '}' {
 		return r.PathValue(s[1 : len(s)-1])
@@ -112,153 +109,6 @@ func Encode(w http.ResponseWriter, _ *http.Request, reply any) error {
 	return err
 }
 
-func decodeBody(r *http.Request, msg proto.Message, body string) error {
-	if ct := r.Header.Get("Content-Type"); ct != "" {
-		mt, _, _ := mime.ParseMediaType(ct)
-		if mt != "application/json" {
-			return weft.Errorf(weft.CodeInvalidArgument, "UNSUPPORTED_MEDIA_TYPE",
-				"content type %q is not supported; send application/json (WEFT1201)", mt)
-		}
-	}
-	data, err := io.ReadAll(r.Body)
-	if err != nil {
-		return err // MaxBytesError is mapped by the transport
-	}
-	if len(bytes.TrimSpace(data)) == 0 {
-		return nil
-	}
-	if body == "*" {
-		if err := UnmarshalOptions.Unmarshal(data, msg); err != nil {
-			return invalid("body: %v", err)
-		}
-		return nil
-	}
-	fd := msg.ProtoReflect().Descriptor().Fields().ByName(protoreflect.Name(body))
-	if fd == nil {
-		return fmt.Errorf("protohttp: body field %q not found", body)
-	}
-	// Wrap the body as {"field": <body>} and merge, so scalars, lists and
-	// messages all decode with protojson rules.
-	wrapped := make([]byte, 0, len(data)+len(fd.JSONName())+6)
-	wrapped = append(wrapped, '{')
-	wrapped = strconv.AppendQuote(wrapped, fd.JSONName())
-	wrapped = append(wrapped, ':')
-	wrapped = append(wrapped, data...)
-	wrapped = append(wrapped, '}')
-	tmp := msg.ProtoReflect().New().Interface()
-	if err := UnmarshalOptions.Unmarshal(wrapped, tmp); err != nil {
-		return invalid("body: %v", err)
-	}
-	proto.Merge(msg, tmp)
-	return nil
-}
-
-var errUnknownField = errors.New("unknown field")
-
-// setPath sets the field at a dotted path (proto or JSON names) from string values.
-func setPath(m protoreflect.Message, path string, values []string) error {
-	parts := strings.Split(path, ".")
-	for i, p := range parts {
-		fd := lookup(m.Descriptor(), p)
-		if fd == nil {
-			return errUnknownField
-		}
-		if i < len(parts)-1 {
-			if fd.Kind() != protoreflect.MessageKind || fd.IsList() || fd.IsMap() {
-				return fmt.Errorf("%s is not a message field", p)
-			}
-			m = m.Mutable(fd).Message()
-			continue
-		}
-		if fd.IsMap() {
-			return fmt.Errorf("map fields cannot be set from a path or query")
-		}
-		if fd.IsList() {
-			list := m.Mutable(fd).List()
-			for _, v := range values {
-				pv, err := parse(fd, v, list.NewElement)
-				if err != nil {
-					return err
-				}
-				list.Append(pv)
-			}
-			return nil
-		}
-		if len(values) == 0 {
-			return nil
-		}
-		pv, err := parse(fd, values[len(values)-1], func() protoreflect.Value { return m.NewField(fd) })
-		if err != nil {
-			return err
-		}
-		m.Set(fd, pv)
-	}
-	return nil
-}
-
-func lookup(md protoreflect.MessageDescriptor, name string) protoreflect.FieldDescriptor {
-	if fd := md.Fields().ByName(protoreflect.Name(name)); fd != nil {
-		return fd
-	}
-	return md.Fields().ByJSONName(name)
-}
-
-func parse(fd protoreflect.FieldDescriptor, s string, newValue func() protoreflect.Value) (protoreflect.Value, error) {
-	switch fd.Kind() {
-	case protoreflect.StringKind:
-		return protoreflect.ValueOfString(s), nil
-	case protoreflect.BoolKind:
-		b, err := strconv.ParseBool(s)
-		return protoreflect.ValueOfBool(b), err
-	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
-		n, err := strconv.ParseInt(s, 10, 32)
-		return protoreflect.ValueOfInt32(int32(n)), err
-	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
-		n, err := strconv.ParseInt(s, 10, 64)
-		return protoreflect.ValueOfInt64(n), err
-	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
-		n, err := strconv.ParseUint(s, 10, 32)
-		return protoreflect.ValueOfUint32(uint32(n)), err
-	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-		n, err := strconv.ParseUint(s, 10, 64)
-		return protoreflect.ValueOfUint64(n), err
-	case protoreflect.FloatKind:
-		f, err := strconv.ParseFloat(s, 32)
-		return protoreflect.ValueOfFloat32(float32(f)), err
-	case protoreflect.DoubleKind:
-		f, err := strconv.ParseFloat(s, 64)
-		return protoreflect.ValueOfFloat64(f), err
-	case protoreflect.BytesKind:
-		b, err := base64.StdEncoding.DecodeString(s)
-		if err != nil {
-			b, err = base64.URLEncoding.DecodeString(s)
-		}
-		return protoreflect.ValueOfBytes(b), err
-	case protoreflect.EnumKind:
-		if ev := fd.Enum().Values().ByName(protoreflect.Name(s)); ev != nil {
-			return protoreflect.ValueOfEnum(ev.Number()), nil
-		}
-		n, err := strconv.ParseInt(s, 10, 32)
-		if err != nil {
-			return protoreflect.Value{}, fmt.Errorf("%q is not a value of %s", s, fd.Enum().FullName())
-		}
-		return protoreflect.ValueOfEnum(protoreflect.EnumNumber(n)), nil
-	case protoreflect.MessageKind:
-		// Well-known types such as Timestamp, Duration and wrappers accept a
-		// JSON string form.
-		v := newValue()
-		if err := UnmarshalOptions.Unmarshal([]byte(strconv.Quote(s)), v.Message().Interface()); err != nil {
-			return protoreflect.Value{}, err
-		}
-		return v, nil
-	}
-	return protoreflect.Value{}, fmt.Errorf("unsupported field kind %s", fd.Kind())
-}
-
-func invalid(format string, args ...any) error {
-	return weft.Errorf(weft.CodeInvalidArgument, "BAD_REQUEST", format+" (WEFT1201)", args...)
-}
-
 // Decoder returns a Route.Decode function that allocates a new *T and
 // fills it from the request according to b.
 func Decoder[T any, PT interface {
@@ -274,4 +124,9 @@ func Decoder[T any, PT interface {
 // Handler adapts a typed RPC method to a weft.Handler.
 func Handler[Req, Resp any](fn func(context.Context, Req) (Resp, error)) weft.Handler {
 	return func(ctx context.Context, req any) (any, error) { return fn(ctx, req.(Req)) }
+}
+
+// invalid is an INVALID_ARGUMENT (BAD_REQUEST) error tagged WEFT1201.
+func invalid(format string, args ...any) error {
+	return weft.Errorf(weft.CodeInvalidArgument, "BAD_REQUEST", format+" (WEFT1201)", args...)
 }

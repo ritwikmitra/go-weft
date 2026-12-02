@@ -17,16 +17,11 @@
 package config
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"reflect"
-	"slices"
-	"strings"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // ErrExit is returned by Load after it has printed config because of
@@ -45,6 +40,8 @@ const (
 	SourceFlag    = "flag"
 )
 
+// loader is the state of one Load call: its options, what the arguments
+// asked for, and the source of each key set so far.
 type loader struct {
 	file         string
 	fileRequired bool
@@ -81,7 +78,15 @@ func Args(args []string) Option { return func(l *loader) { l.args = args } }
 // Output sets where --print-config writes (default os.Stdout).
 func Output(w io.Writer) Option { return func(l *loader) { l.out = w } }
 
-// Load fills dst, which must be a pointer to a struct.
+// Load fills dst, which must be a pointer to a struct, from each layer in
+// turn: defaults, the YAML file, environment variables, then --set flags
+// from Args. It then checks required and enum fields and runs every
+// Validator. With --print-config it writes the defaults, the schema or the
+// effective config to Output and returns ErrExit.
+//
+// Errors carry a WEFTxxxx code: an unreadable file (WEFT1001), an unknown
+// key (WEFT1002), a bad value or argument (WEFT1003), or failed validation
+// (WEFT1004).
 func Load(dst any, opts ...Option) error {
 	l := &loader{envPrefix: "WEFT", out: os.Stdout, sources: map[string]string{}}
 	for _, o := range opts {
@@ -98,54 +103,17 @@ func Load(dst any, opts ...Option) error {
 	if err != nil {
 		return err
 	}
-
 	switch l.print {
-	case "":
+	case "", "effective":
 	case "defaults":
-		fresh := reflect.New(root.Type())
-		if err := ApplyDefaults(fresh.Interface()); err != nil {
-			return err
-		}
-		return l.emit(printYAML(fresh.Elem(), fields, nil, l.envPrefix))
+		return l.emit(defaultsYAML(root.Type(), fields, l.envPrefix))
 	case "schema":
-		b, err := Schema(dst)
-		if err != nil {
-			return err
-		}
-		return l.emit(b, nil)
-	case "effective":
+		return l.emit(Schema(dst))
 	default:
 		return fmt.Errorf("config: unknown --print-config mode %q, want defaults|effective|schema (WEFT1003)", l.print)
 	}
-
-	if err := applyDefaults(root, fields, l.sources); err != nil {
+	if err := l.fill(root, fields); err != nil {
 		return err
-	}
-	if err := l.loadFile(root, fields); err != nil {
-		return err
-	}
-	for _, f := range fields {
-		name := envName(l.envPrefix, f)
-		if v, ok := os.LookupEnv(name); ok {
-			if err := setString(f.value(root), v); err != nil {
-				return fmt.Errorf("config: env %s: %w (WEFT1003)", name, err)
-			}
-			l.sources[f.Key] = SourceEnv + " " + name
-		}
-	}
-	for _, kv := range l.sets {
-		k, v, ok := strings.Cut(kv, "=")
-		if !ok {
-			return fmt.Errorf("config: --set %q: want KEY=VALUE (WEFT1003)", kv)
-		}
-		f := findField(fields, k)
-		if f == nil {
-			return fmt.Errorf("config: --set: unknown key %q (WEFT1002)", k)
-		}
-		if err := setString(f.value(root), v); err != nil {
-			return fmt.Errorf("config: --set %s: %w (WEFT1003)", k, err)
-		}
-		l.sources[k] = SourceFlag
 	}
 	if err := validate(root, fields); err != nil {
 		return err
@@ -154,6 +122,29 @@ func Load(dst any, opts ...Option) error {
 		return l.emit(printYAML(root, fields, l.sources, l.envPrefix))
 	}
 	return nil
+}
+
+// fill applies every layer to root in order, recording each key's source.
+func (l *loader) fill(root reflect.Value, fields []field) error {
+	if err := applyDefaults(root, fields, l.sources); err != nil {
+		return err
+	}
+	if err := l.loadFile(root, fields); err != nil {
+		return err
+	}
+	if err := l.applyEnv(root, fields); err != nil {
+		return err
+	}
+	return l.applySets(root, fields)
+}
+
+// defaultsYAML renders a value of type t holding only its defaults.
+func defaultsYAML(t reflect.Type, fields []field, envPrefix string) ([]byte, error) {
+	fresh := reflect.New(t)
+	if err := ApplyDefaults(fresh.Interface()); err != nil {
+		return nil, err
+	}
+	return printYAML(fresh.Elem(), fields, nil, envPrefix)
 }
 
 // ApplyDefaults sets every field that has a default tag. dst must be a
@@ -170,6 +161,8 @@ func ApplyDefaults(dst any) error {
 	return applyDefaults(root, fields, nil)
 }
 
+// applyDefaults sets each field with a default tag, recording the source
+// in sources when it is not nil.
 func applyDefaults(root reflect.Value, fields []field, sources map[string]string) error {
 	for _, f := range fields {
 		if !f.HasDefault {
@@ -185,131 +178,8 @@ func applyDefaults(root reflect.Value, fields []field, sources map[string]string
 	return nil
 }
 
-func (l *loader) parseArgs() error {
-	args := l.args
-	value := func(i *int, name string) (string, error) {
-		a := args[*i]
-		if _, v, ok := strings.Cut(a, "="); ok {
-			return v, nil
-		}
-		if *i+1 >= len(args) {
-			return "", fmt.Errorf("config: flag %s needs a value (WEFT1003)", name)
-		}
-		*i++
-		return args[*i], nil
-	}
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		name, _, _ := strings.Cut(a, "=")
-		switch name {
-		case "-c", "--config", "-config":
-			v, err := value(&i, name)
-			if err != nil {
-				return err
-			}
-			l.file, l.fileRequired = v, true
-		case "--set", "-set":
-			v, err := value(&i, name)
-			if err != nil {
-				return err
-			}
-			l.sets = append(l.sets, v)
-		case "--print-config", "-print-config":
-			v, err := value(&i, name)
-			if err != nil {
-				return err
-			}
-			l.print = v
-		default:
-			return fmt.Errorf("config: unknown argument %q; supported: --config, --set, --print-config (WEFT1003)", a)
-		}
-	}
-	return nil
-}
-
-func (l *loader) loadFile(root reflect.Value, fields []field) error {
-	if l.file == "" {
-		return nil
-	}
-	b, err := os.ReadFile(l.file)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) && !l.fileRequired {
-			return nil
-		}
-		return fmt.Errorf("config: %w (WEFT1001)", err)
-	}
-	dec := yaml.NewDecoder(bytes.NewReader(b))
-	dec.KnownFields(true)
-	if err := dec.Decode(root.Addr().Interface()); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		code := "WEFT1003"
-		if strings.Contains(err.Error(), "not found in type") {
-			code = "WEFT1002"
-		}
-		return fmt.Errorf("config: %s: %w (%s)", l.file, err, code)
-	}
-	var node yaml.Node
-	if err := yaml.Unmarshal(b, &node); err == nil && len(node.Content) > 0 {
-		markFileKeys(node.Content[0], "", fields, l.sources, SourceFile+" "+l.file)
-	}
-	return nil
-}
-
-func markFileKeys(n *yaml.Node, prefix string, fields []field, sources map[string]string, src string) {
-	if n.Kind != yaml.MappingNode {
-		return
-	}
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		key := n.Content[i].Value
-		if prefix != "" {
-			key = prefix + "." + key
-		}
-		if findField(fields, key) != nil {
-			sources[key] = src
-			continue
-		}
-		markFileKeys(n.Content[i+1], key, fields, sources, src)
-	}
-}
-
-func validate(root reflect.Value, fields []field) error {
-	var errs []error
-	for _, f := range fields {
-		v := f.value(root)
-		if f.Required && v.IsZero() {
-			errs = append(errs, fmt.Errorf("%s is required", f.Key))
-		}
-		if len(f.Enum) > 0 && v.Kind() == reflect.String && v.String() != "" && !slices.Contains(f.Enum, v.String()) {
-			errs = append(errs, fmt.Errorf("%s: %q is not one of %s", f.Key, v.String(), strings.Join(f.Enum, ", ")))
-		}
-	}
-	var visit func(v reflect.Value)
-	visit = func(v reflect.Value) {
-		if v.CanAddr() {
-			if val, ok := v.Addr().Interface().(Validator); ok {
-				if err := val.Validate(); err != nil {
-					errs = append(errs, err)
-				}
-			}
-		}
-		if v.Kind() != reflect.Struct || isLeafType(v.Type()) {
-			return
-		}
-		for i := 0; i < v.NumField(); i++ {
-			if v.Type().Field(i).IsExported() {
-				visit(v.Field(i))
-			}
-		}
-	}
-	visit(root)
-	if err := errors.Join(errs...); err != nil {
-		return fmt.Errorf("config: validation failed (WEFT1004):\n%w", err)
-	}
-	return nil
-}
-
+// emit writes the output of a --print-config mode and returns ErrExit, or
+// the error that producing it returned.
 func (l *loader) emit(b []byte, err error) error {
 	if err != nil {
 		return err
@@ -320,30 +190,11 @@ func (l *loader) emit(b []byte, err error) error {
 	return ErrExit
 }
 
+// structValue returns the struct dst points to.
 func structValue(dst any) (reflect.Value, error) {
 	v := reflect.ValueOf(dst)
 	if v.Kind() != reflect.Pointer || v.IsNil() || v.Elem().Kind() != reflect.Struct {
 		return reflect.Value{}, fmt.Errorf("config: dst must be a non-nil pointer to a struct, got %T", dst)
 	}
 	return v.Elem(), nil
-}
-
-func envName(prefix string, f field) string {
-	if f.Env != "" {
-		return f.Env
-	}
-	name := strings.ToUpper(strings.NewReplacer(".", "_", "-", "_").Replace(f.Key))
-	if prefix == "" {
-		return name
-	}
-	return prefix + "_" + name
-}
-
-func findField(fields []field, key string) *field {
-	for i := range fields {
-		if fields[i].Key == key {
-			return &fields[i]
-		}
-	}
-	return nil
 }

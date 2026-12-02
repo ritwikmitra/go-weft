@@ -7,6 +7,7 @@
 package hellov1
 
 import (
+	_ "github.com/ritwikmitra/go-weft/protohttp/weftpb"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
@@ -118,13 +119,14 @@ var File_hello_v1_hello_proto protoreflect.FileDescriptor
 
 const file_hello_v1_hello_proto_rawDesc = "" +
 	"\n" +
-	"\x14hello/v1/hello.proto\x12\bhello.v1\x1a\x1cgoogle/api/annotations.proto\"%\n" +
+	"\x14hello/v1/hello.proto\x12\bhello.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x15weft/v1/options.proto\"%\n" +
 	"\x0fSayHelloRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\",\n" +
 	"\x10SayHelloResponse\x12\x18\n" +
-	"\amessage\x18\x01 \x01(\tR\amessage2k\n" +
-	"\fHelloService\x12[\n" +
-	"\bSayHello\x12\x19.hello.v1.SayHelloRequest\x1a\x1a.hello.v1.SayHelloResponse\"\x18\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/hello/{name}BDZBgithub.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1;hellov1b\x06proto3"
+	"\amessage\x18\x01 \x01(\tR\amessage2v\n" +
+	"\fHelloService\x12f\n" +
+	"\bSayHello\x12\x19.hello.v1.SayHelloRequest\x1a\x1a.hello.v1.SayHelloResponse\"#\x8a\x80\x19\a\n" +
+	"\x05500ms\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/hello/{name}BDZBgithub.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1;hellov1b\x06proto3"
 
 var (
 	file_hello_v1_hello_proto_rawDescOnce sync.Once

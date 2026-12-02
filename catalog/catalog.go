@@ -107,6 +107,51 @@ var entries = map[string]Entry{
 		Cause: "`weft dev` needs Docker or Podman to run the grafana/otel-lgtm container, and none was found or its daemon is not running, or the container did not become ready in time.",
 		Fix:   "Install and start Docker Desktop, Podman or colima, then rerun. If the container started but is not ready, read its logs with `docker logs weft-lgtm`; the first start downloads the image and can take a few minutes.",
 	},
+	"WEFT1501": {
+		Title: "Request shed: server overloaded",
+		Cause: "CPU usage is above resilience.shedding.cpu_threshold and more requests are in flight than the service has recently been able to complete, so the request was rejected at once (UNAVAILABLE, reason LOAD_SHED) instead of queueing until it timed out.",
+		Fix:   "Callers: retry with backoff (weft clients retry idempotent methods automatically). Operators: add replicas or CPU, or find what made requests slow. Mark must-succeed methods `critical: true` in their weft.v1 option.",
+	},
+	"WEFT1502": {
+		Title: "Rate limit exceeded",
+		Cause: "The method's weft.v1 rate_limit (requests per second per instance) was exceeded; the request failed with RESOURCE_EXHAUSTED, reason RATE_LIMITED.",
+		Fix:   "Callers: slow down and retry later. Owners: raise rate_limit or burst in the method's weft.v1 option if the limit is too low.",
+	},
+	"WEFT1503": {
+		Title: "Concurrency limit reached",
+		Cause: "The method's weft.v1 max_concurrency requests were already running on this instance; the request failed with RESOURCE_EXHAUSTED, reason CONCURRENCY_LIMITED.",
+		Fix:   "Callers: retry later. Owners: raise max_concurrency, or make the method faster so slots free up sooner.",
+	},
+	"WEFT1504": {
+		Title: "Breaker open: dependency failing",
+		Cause: "Recent calls to the dependency named in the error metadata mostly failed (timeouts, UNAVAILABLE, internal errors), so the breaker rejected this call locally without sending it. It lets more calls through as soon as calls succeed again.",
+		Fix:   "Fix or wait for the dependency. Check its health and its own logs. Tune resilience.breaker (k, window, min_requests) only if it trips on normal error rates.",
+	},
+	"WEFT1505": {
+		Title: "Invalid weft.v1 option",
+		Cause: "A weft.v1.method or weft.v1.service option in a proto has a value weft cannot use, such as a timeout that is not a positive Go duration or a negative rate_limit. `weft gen` stops.",
+		Fix:   "Fix the option named in the message. Timeouts look like \"300ms\" or \"2s\"; see api/weft/v1/options.proto for every field.",
+	},
+	"WEFT1601": {
+		Title: "Loader panicked",
+		Cause: "The function passed to load.New or load.NewBatcher panicked. The panic was recovered and every caller waiting on that key got an INTERNAL error (reason LOAD_PANIC); the stack is in the error's cause.",
+		Fix:   "Log the error with its cause to see the stack, then fix the loader.",
+	},
+	"WEFT1602": {
+		Title: "Key not returned by bulk loader",
+		Cause: "A Batcher's bulk function returned no value for a requested key, so that key failed with NOT_FOUND.",
+		Fix:   "Treat NOT_FOUND as \"does not exist\". If the key does exist, make the bulk function return every key it finds, keyed exactly as requested.",
+	},
+	"WEFT1603": {
+		Title: "Dependency rate limit reached",
+		Cause: "Calls to the dependency named in the error metadata exceeded dependencies.<name>.rate_limit, so the call was not made (RESOURCE_EXHAUSTED, reason DEPENDENCY_RATE_LIMITED).",
+		Fix:   "Raise rate_limit or burst for the dependency in service.yaml if the dependency allows it, or reduce calls with load.NewBatcher or a cache.",
+	},
+	"WEFT1604": {
+		Title: "Dependency busy: bulkhead full",
+		Cause: "dependencies.<name>.max_concurrency calls to the dependency were already running and no slot freed up within max_wait, so the call was not made (RESOURCE_EXHAUSTED, reason DEPENDENCY_BUSY). This keeps a slow dependency from tying up every request.",
+		Fix:   "Find why the dependency is slow. If it can take more load, raise max_concurrency (and the pool size of its client to match) or max_wait.",
+	},
 }
 
 // Lookup returns the entry for code (case-insensitive).

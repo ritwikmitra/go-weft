@@ -2,7 +2,7 @@
 
 *Weave resilient services.* An opinionated Go microservice framework for people and AI agents, inspired by go-zero, go-kratos and go-zero-looklook. The design and library choices are in [framework-preferences.md](framework-preferences.md).
 
-> Status: **milestone 2** (core + telemetry).
+> Status: **milestone 3** (core, telemetry, resilience and load protection).
 
 ## Quickstart
 
@@ -22,6 +22,21 @@ weft dev run                                     # same service + Grafana on :30
 The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way.
 
 ## What's included
+
+### Milestone 3: resilience and load protection
+
+| Piece | Where | Notes |
+|---|---|---|
+| Proto options | `api/weft/v1/options.proto` | `option (weft.v1.method) = {timeout: "300ms", idempotent: true, rate_limit: 500, max_concurrency: 64, critical: false}`; `weft.v1.service` sets defaults. `weft gen` writes `<Service>Policies` and keeps the options file in sync with the CLI |
+| Server protection | `resilience.Server` | One middleware for HTTP and gRPC: load shedding, per-method rate limit, concurrency limit and timeout. Rejections are typed errors (`LOAD_SHED`, `RATE_LIMITED`, `CONCURRENCY_LIMITED`) |
+| Load shedding | `resilience/shed` | BBR-style (as in Kratos): sheds only when CPU is above 80% of the container limit and in-flight requests exceed throughput × latency; `critical` methods are never shed |
+| Breaker | `resilience/breaker` | Google SRE adaptive throttle (go-zero/Kratos algorithm). Only dependency faults count; client errors and cancellations do not |
+| Retries | `resilience/retry` | Idempotent methods only, on UNAVAILABLE, full-jitter backoff, retry budget (20% of recent calls + 10/s) |
+| Client protection | `resilience.NewClient` + `wgrpc.Resilience` | Callee's declared timeouts, breaker and budgeted retries on outgoing gRPC calls |
+| `weft/load` | `load.New`, `load.NewBatcher` | Per-key coalescing that survives caller cancellation, dataloader-style batching (1 ms / 100 keys), optional error memo, panic recovery |
+| Dependency guards | `load.Guard`, `dependencies:` | Per dependency: timeout, bulkhead with bounded wait, rate limit, breaker, configured in `service.yaml` |
+
+Telemetry records each error's reason (`weft.error.reason`), so shed, limited and breaker-rejected requests show up separately in metrics and traces.
 
 ### Milestone 2: telemetry
 
@@ -58,8 +73,8 @@ Unused features add nothing to your binary: each heavy dependency lives in its o
 
 | Module | Depends on |
 |---|---|
-| `github.com/ritwikmitra/go-weft` (core) | standard library + `go.yaml.in/yaml/v3` |
-| `.../protohttp` | core + `google.golang.org/protobuf` |
+| `github.com/ritwikmitra/go-weft` (core) | standard library + `go.yaml.in/yaml/v3` + `golang.org/x/time` (rate limiter) |
+| `.../protohttp` | core + `google.golang.org/protobuf` (also `weftpb`, the registered `weft.v1` options) |
 | `.../transport/grpc` | core + `google.golang.org/grpc` |
 | `.../otel` | core + OpenTelemetry SDK, OTLP exporters, otelslog, otelgrpc, otelhttp |
 | `.../cmd/protoc-gen-weft-http` | protobuf + googleapis annotations (build tool only) |
@@ -74,6 +89,8 @@ Generated services keep code-generation tools in `tools/go.mod` (protoc plugins)
 | Middleware chain, 6 layers | 6.7 ns/op, **0 allocs** (enforced by `TestChainZeroAlloc`) |
 | Default chain (recovery, logging, timeout) | 212 ns/op, 4 allocs (from `context.WithTimeout`) |
 | HTTP route dispatch, no body | 258 ns/op, 7 allocs |
+| Resilience middleware (shed + rate limit + concurrency + timeout) | 480 ns/op, 4 allocs (all from `context.WithTimeout`) |
+| Shedder admit/done | 173 ns/op, 0 allocs |
 | Telemetry middleware, trace not sampled | 540 ns/op, 4 allocs (span context, metric record) |
 | Telemetry middleware, trace sampled | 950 ns/op, 8 allocs |
 | `hello` binary, stripped | 18.4 MB: 14.0 MB core (weft adds ~1.4 MB over bare grpc-go + net/http) + 4.4 MB OpenTelemetry SDK and exporters (budget 20 MiB) |
@@ -106,4 +123,4 @@ It tags the root module (`v0.2.0`), tidies the sub-modules against it, then tags
 
 ## Not yet (later milestones)
 
-`weft.method` proto annotations (per-method timeout, retries, idempotency), breaker and load shedding, `weft/load` and `weft/cache`, NATS/Kafka, Postgres, the Istio mesh setup, Kubernetes manifests, `weft mcp`. See §8 of the preferences doc.
+`weft/cache`, NATS/Kafka, Postgres, the Istio mesh setup, Kubernetes manifests, `weft mcp`. See §8 of the preferences doc.

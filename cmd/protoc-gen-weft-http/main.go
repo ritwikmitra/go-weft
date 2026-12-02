@@ -6,6 +6,10 @@
 // top-level field, path variables {field}, {a.b}, {name=shelves/*},
 // a trailing {path=**}, and additional_bindings.
 //
+// It also writes <file>_weft.pb.go with a resilience.Policies map per
+// service, built from the weft.v1.method and weft.v1.service options
+// (timeout, idempotent, rate_limit, burst, max_concurrency, critical).
+//
 // Methods without an annotation get a default route
 // "POST /<package>.<Service>/<Method>" with body "*", so every unary
 // method is reachable over HTTP. Disable with the plugin option
@@ -31,6 +35,9 @@ func main() {
 				continue
 			}
 			if err := generateFile(p, f, *defaultRoutes); err != nil {
+				return err
+			}
+			if err := generatePolicies(p, f); err != nil {
 				return err
 			}
 		}

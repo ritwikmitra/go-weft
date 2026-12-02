@@ -66,6 +66,19 @@ func (c Code) HTTPStatus() int {
 	return http.StatusInternalServerError
 }
 
+// ServerFault reports whether the code means the server failed, as opposed
+// to the caller sending a bad or unauthorised request: UNKNOWN,
+// DEADLINE_EXCEEDED, UNIMPLEMENTED, INTERNAL, UNAVAILABLE and DATA_LOSS.
+// These are the codes the OpenTelemetry semantic conventions treat as
+// server errors; weft logs them at error level and marks their spans failed.
+func (c Code) ServerFault() bool {
+	switch c {
+	case CodeUnknown, CodeDeadlineExceeded, CodeUnimplemented, CodeInternal, CodeUnavailable, CodeDataLoss:
+		return true
+	}
+	return false
+}
+
 // Error is the single error model for every transport. It is sent as JSON
 // over HTTP and as a google.rpc.Status with an ErrorInfo detail over gRPC.
 //

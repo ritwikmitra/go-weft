@@ -19,6 +19,7 @@ import (
 	"github.com/ritwikmitra/go-weft/health"
 	"github.com/ritwikmitra/go-weft/middleware"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
+	"github.com/ritwikmitra/go-weft/resilience"
 	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
 	whttp "github.com/ritwikmitra/go-weft/transport/http"
 
@@ -53,9 +54,16 @@ func run(cfg conf.Config) error {
 		return err
 	}
 	logger := slog.New(tel.LogHandler(base.Handler()))
-	// The tracing middleware goes first so recovered panics and timeouts are
-	// recorded on the span and request logs carry its trace ID.
-	mw := append([]weft.Middleware{tel.Middleware()}, middleware.Defaults(logger, cfg.Resilience.Timeout)...)
+	// Order matters: tracing first, so everything below is on the span and
+	// request logs carry its trace ID; recovery and logging next, so
+	// rejections are logged; then load shedding, rate and concurrency limits
+	// and timeouts from the weft.v1 options in the proto.
+	mw := []weft.Middleware{
+		tel.Middleware(),
+		middleware.Recovery(logger),
+		middleware.Logging(logger),
+		resilience.Server(cfg.Resilience, resilience.Methods(hellov1.HelloServicePolicies)),
+	}
 	svc := handler.NewHelloService()
 
 	httpSrv := whttp.NewServer(cfg.Transport.HTTP, whttp.Middleware(mw...), whttp.Logger(logger))

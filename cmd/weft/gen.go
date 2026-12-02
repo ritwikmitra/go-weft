@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"os"
@@ -36,6 +37,11 @@ func generate(dir string, stream bool, outBase string) ([]string, error) {
 			return nil, err
 		}
 	}
+	if outBase == "" {
+		if err := syncOptionsProto(dir); err != nil {
+			return nil, err
+		}
+	}
 	args := []string{"generate"}
 	if outBase != "" {
 		args = append(args, "-o", outBase)
@@ -65,4 +71,30 @@ func relTo(base, p string) string {
 		return r
 	}
 	return p
+}
+
+// optionsProto is where services keep their copy of weft/v1/options.proto.
+const optionsProto = "api/weft/v1/options.proto"
+
+// embeddedOptionsProto returns this CLI's copy of weft/v1/options.proto.
+func embeddedOptionsProto() []byte {
+	b, err := templates.ReadFile("templates/service/" + optionsProto)
+	if err != nil {
+		panic(err) // embedded at build time
+	}
+	return b
+}
+
+// syncOptionsProto writes the CLI's options.proto into the service, so
+// services pick up new weft.v1 options when they upgrade the CLI.
+func syncOptionsProto(dir string) error {
+	p := filepath.Join(dir, optionsProto)
+	want := embeddedOptionsProto()
+	if have, err := os.ReadFile(p); err == nil && bytes.Equal(have, want) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(p, want, 0o644)
 }

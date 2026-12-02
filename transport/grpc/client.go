@@ -5,6 +5,8 @@ import (
 
 	ggrpc "google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/ritwikmitra/go-weft/resilience"
 )
 
 // NewClient creates a client connection to target, for example
@@ -21,4 +23,21 @@ func NewClient(target string, opts ...ggrpc.DialOption) (*ggrpc.ClientConn, erro
 		}),
 	}
 	return ggrpc.NewClient(target, append(base, opts...)...)
+}
+
+// Resilience protects calls made on the connection with c: the callee's
+// declared timeouts, c's breaker, and budgeted retries of idempotent
+// methods.
+//
+//	orders := resilience.NewClient("orders", cfg.Resilience, ordersv1.OrdersServicePolicies)
+//	conn, err := wgrpc.NewClient("dns:///orders:9090", wgrpc.Resilience(orders))
+func Resilience(c *resilience.Client) ggrpc.DialOption {
+	return ggrpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *ggrpc.ClientConn, invoker ggrpc.UnaryInvoker, o ...ggrpc.CallOption) error {
+		return c.Call(ctx, method, func(ctx context.Context) error {
+			if err := invoker(ctx, method, req, reply, cc, o...); err != nil {
+				return FromStatus(err) // the breaker and retry classify weft codes
+			}
+			return nil
+		})
+	})
 }

@@ -7,8 +7,9 @@ package health
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
-	"sort"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,12 +52,8 @@ type Result struct {
 func (c *Checker) Ready(ctx context.Context) Result {
 	res := Result{Ready: c.ready.Load()}
 	c.mu.RLock()
-	names := make([]string, 0, len(c.checks))
-	for n := range c.checks {
-		names = append(names, n)
-	}
+	names := slices.Sorted(maps.Keys(c.checks))
 	c.mu.RUnlock()
-	sort.Strings(names)
 	if len(names) > 0 {
 		res.Checks = make(map[string]string, len(names))
 	}

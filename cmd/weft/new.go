@@ -2,46 +2,28 @@ package main
 
 import (
 	"bytes"
-	"embed"
 	"fmt"
-	"go/format"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"text/template"
 	"time"
 
 	"github.com/spf13/cobra"
 )
 
-//go:embed all:templates
-var templates embed.FS
-
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 
-type serviceData struct {
-	Name             string // "order-api"
-	Module           string // "example.com/order-api"
-	ProtoPkg         string // "order_api"
-	GoPkg            string // "orderapi"
-	Service          string // "OrderApi"
-	WeftReplace      string // relative path to a local weft checkout, or ""
-	ToolsWeftReplace string
-	WeftVersion      string // version required for every weft module, e.g. "v0.1.0"
+// newFlags are the options of `weft new`.
+type newFlags struct {
+	module, weftReplace, weftVersion string
+	noGen                            bool
 }
 
-type step struct {
-	Name       string `json:"name"`
-	Status     string `json:"status"` // pass | fail | skip
-	DurationMS int64  `json:"duration_ms"`
-	Note       string `json:"note,omitempty"`
-}
-
+// newCmd is `weft new`: plan the service, render the templates, then
+// (unless --no-gen) install tools, generate, tidy and build.
 func newCmd(g *globals) *cobra.Command {
-	var module, weftReplace, weftVersion string
-	var noGen bool
+	var f newFlags
 	c := &cobra.Command{
 		Use:   "new NAME",
 		Short: "Scaffold a new service in ./NAME",
@@ -55,196 +37,136 @@ itself, point --weft-replace at a local checkout instead:
   weft new orders --weft-replace ~/src/go-weft`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
-			name := args[0]
-			if !nameRE.MatchString(name) {
-				return fmt.Errorf("invalid name %q: use lower-case letters, digits and hyphens, starting with a letter", name)
-			}
-			d := serviceData{
-				Name:     name,
-				Module:   module,
-				ProtoPkg: strings.ReplaceAll(name, "-", "_"),
-				GoPkg:    strings.ReplaceAll(name, "-", ""),
-				Service:  camel(name),
-			}
-			if d.Module == "" {
-				d.Module = "example.com/" + name
-			}
-			target, err := filepath.Abs(name)
+			d, target, err := planService(args[0], f)
 			if err != nil {
 				return err
-			}
-			if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
-				return fmt.Errorf("%s already exists and is not empty", target)
-			}
-			if weftReplace != "" {
-				root, err := filepath.Abs(weftReplace)
-				if err != nil {
-					return err
-				}
-				if b, err := os.ReadFile(filepath.Join(root, "go.mod")); err != nil || !bytes.Contains(b, []byte("module github.com/ritwikmitra/go-weft\n")) {
-					return fmt.Errorf("--weft-replace %s is not a weft checkout (no go.mod for github.com/ritwikmitra/go-weft)", weftReplace)
-				}
-				d.WeftReplace = relPath(target, root)
-				// With -modfile, relative replace paths resolve from the module
-				// root (the service directory), not from tools/.
-				d.ToolsWeftReplace = d.WeftReplace
-				d.WeftVersion = "v0.0.0"
-			} else {
-				v, err := resolveWeftVersion(weftVersion)
-				if err != nil {
-					return err
-				}
-				d.WeftVersion = v
 			}
 			files, err := render(target, d)
 			if err != nil {
 				return err
 			}
 			steps := []step{{Name: "scaffold", Status: "pass", Note: fmt.Sprintf("%d files", len(files))}}
-			if !noGen {
-				stream := !g.json
-				for _, s := range []struct {
-					name string
-					fn   func() error
-				}{
-					{"install tools", func() error {
-						if _, err := run(target, stream, "go", "get", "-modfile=tools/buf.mod", "-tool",
-							"github.com/bufbuild/buf/cmd/buf@latest"); err != nil {
-							return err
-						}
-						_, err := run(target, stream, "go", "get", "-modfile=tools/go.mod", "-tool",
-							"google.golang.org/protobuf/cmd/protoc-gen-go@latest",
-							"google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest",
-							"github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http@"+d.WeftVersion)
-						return err
-					}},
-					{"weft gen", func() error { _, err := generate(target, stream, ""); return err }},
-					{"go mod tidy", func() error {
-						// tools/go.mod is maintained by `go get -tool`; tidying it would
-						// also scan the service's packages.
-						_, err := run(target, stream, "go", "mod", "tidy")
-						return err
-					}},
-					{"go build", func() error { _, err := run(target, stream, "go", "build", "./..."); return err }},
-				} {
-					start := time.Now()
-					if !g.json {
-						fmt.Fprintf(os.Stderr, "==> %s\n", s.name)
-					}
-					err := s.fn()
-					st := step{Name: s.name, Status: "pass", DurationMS: time.Since(start).Milliseconds()}
-					if err != nil {
-						st.Status, st.Note = "fail", err.Error()
-						steps = append(steps, st)
-						if g.json {
-							_ = g.print(map[string]any{"dir": target, "files": files, "steps": steps, "error": s.name + " failed"}, "")
-							return exitError(1)
-						}
-						return fmt.Errorf("%s failed: %w", s.name, err)
-					}
-					steps = append(steps, st)
+			if !f.noGen {
+				more, err := runSteps(g, setupSteps(g, target, d))
+				steps = append(steps, more...)
+				if err != nil && g.json {
+					_ = g.print(map[string]any{"dir": target, "files": files, "steps": steps, "error": steps[len(steps)-1].Name + " failed"}, "")
+					return exitError(1)
+				}
+				if err != nil {
+					return err
 				}
 			}
-			next := []string{"cd " + name, "go run ./cmd/" + name, "curl localhost:8080/v1/hello/Ada", "weft check"}
+			next := []string{"cd " + d.Name, "go run ./cmd/" + d.Name, "curl localhost:8080/v1/hello/Ada", "weft check"}
 			return g.print(map[string]any{"dir": target, "files": files, "steps": steps, "next": next},
 				fmt.Sprintf("Created %s (%d files).\n\nNext:\n  %s", target, len(files), strings.Join(next, "\n  ")))
 		},
 	}
-	c.Flags().StringVar(&module, "module", "", "Go module path (default example.com/NAME)")
-	c.Flags().StringVar(&weftReplace, "weft-replace", "", "path to a local weft checkout to use via replace directives (for developing weft itself)")
-	c.Flags().StringVar(&weftVersion, "weft-version", "", "weft version to depend on (default: this CLI's version, or the latest release for a local build)")
-	c.Flags().BoolVar(&noGen, "no-gen", false, "only write files; skip tool install, code generation and build")
+	c.Flags().StringVar(&f.module, "module", "", "Go module path (default example.com/NAME)")
+	c.Flags().StringVar(&f.weftReplace, "weft-replace", "", "path to a local weft checkout to use via replace directives (for developing weft itself)")
+	c.Flags().StringVar(&f.weftVersion, "weft-version", "", "weft version to depend on (default: this CLI's version, or the latest release for a local build)")
+	c.Flags().BoolVar(&f.noGen, "no-gen", false, "only write files; skip tool install, code generation and build")
 	return c
 }
 
-// render writes the service templates into target and returns the paths written.
-func render(target string, d serviceData) ([]string, error) {
-	var files []string
-	err := fs.WalkDir(templates, "templates/service", func(p string, e fs.DirEntry, err error) error {
-		if err != nil || e.IsDir() {
-			return err
-		}
-		rel := strings.TrimSuffix(strings.TrimPrefix(p, "templates/service/"), ".tmpl")
-		switch rel {
-		case "api/proto/service.proto":
-			rel = filepath.Join("api", d.ProtoPkg, "v1", d.ProtoPkg+".proto")
-		case "cmd/main/main.go":
-			rel = filepath.Join("cmd", d.Name, "main.go")
-		case "gitignore":
-			rel = ".gitignore"
-		}
-		src, err := templates.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		t, err := template.New(rel).Parse(string(src))
-		if err != nil {
-			return fmt.Errorf("template %s: %w", p, err)
-		}
-		var buf bytes.Buffer
-		if err := t.Execute(&buf, d); err != nil {
-			return fmt.Errorf("template %s: %w", p, err)
-		}
-		content := buf.Bytes()
-		if strings.HasSuffix(rel, ".go") {
-			if content, err = format.Source(content); err != nil {
-				return fmt.Errorf("template %s: gofmt: %w", p, err)
+// planService validates name and works out what to scaffold and where:
+// ./name, which must be absent or empty, depending on weft either through a
+// local checkout (--weft-replace) or a released version.
+func planService(name string, f newFlags) (serviceData, string, error) {
+	if !nameRE.MatchString(name) {
+		return serviceData{}, "", fmt.Errorf("invalid name %q: use lower-case letters, digits and hyphens, starting with a letter", name)
+	}
+	d := serviceData{
+		Name:     name,
+		Module:   f.module,
+		ProtoPkg: strings.ReplaceAll(name, "-", "_"),
+		GoPkg:    strings.ReplaceAll(name, "-", ""),
+		Service:  camel(name),
+	}
+	if d.Module == "" {
+		d.Module = "example.com/" + name
+	}
+	target, err := filepath.Abs(name)
+	if err != nil {
+		return serviceData{}, "", err
+	}
+	if entries, err := os.ReadDir(target); err == nil && len(entries) > 0 {
+		return serviceData{}, "", fmt.Errorf("%s already exists and is not empty", target)
+	}
+	if f.weftReplace != "" {
+		err = d.replaceWeft(target, f.weftReplace)
+	} else {
+		d.WeftVersion, err = resolveWeftVersion(f.weftVersion)
+	}
+	return d, target, err
+}
+
+// replaceWeft makes the service at target use the weft checkout at
+// checkout through replace directives. It fails if checkout is not weft.
+func (d *serviceData) replaceWeft(target, checkout string) error {
+	root, err := filepath.Abs(checkout)
+	if err != nil {
+		return err
+	}
+	if b, err := os.ReadFile(filepath.Join(root, "go.mod")); err != nil || !bytes.Contains(b, []byte("module "+weftModule+"\n")) {
+		return fmt.Errorf("--weft-replace %s is not a weft checkout (no go.mod for %s)", checkout, weftModule)
+	}
+	d.WeftReplace = relPath(target, root)
+	// With -modfile, relative replace paths resolve from the module root
+	// (the service directory), not from tools/.
+	d.ToolsWeftReplace = d.WeftReplace
+	d.WeftVersion = "v0.0.0"
+	return nil
+}
+
+// namedStep is one setup step of `weft new`.
+type namedStep struct {
+	name string
+	fn   func() error
+}
+
+// setupSteps are the steps that make the rendered service at target build:
+// install the code-generation tools, generate, tidy and build.
+func setupSteps(g *globals, target string, d serviceData) []namedStep {
+	stream := !g.json
+	return []namedStep{
+		{"install tools", func() error {
+			if _, err := run(target, stream, "go", "get", "-modfile=tools/buf.mod", "-tool",
+				"github.com/bufbuild/buf/cmd/buf@latest"); err != nil {
+				return err
 			}
-		}
-		out := filepath.Join(target, rel)
-		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			_, err := run(target, stream, "go", "get", "-modfile=tools/go.mod", "-tool",
+				"google.golang.org/protobuf/cmd/protoc-gen-go@latest",
+				"google.golang.org/grpc/cmd/protoc-gen-go-grpc@latest",
+				weftModule+"/cmd/protoc-gen-weft-http@"+d.WeftVersion)
 			return err
-		}
-		if err := os.WriteFile(out, content, 0o644); err != nil {
+		}},
+		{"weft gen", func() error { _, err := generate(target, stream, ""); return err }},
+		{"go mod tidy", func() error {
+			// tools/go.mod is maintained by `go get -tool`; tidying it would
+			// also scan the service's packages.
+			_, err := run(target, stream, "go", "mod", "tidy")
 			return err
-		}
-		files = append(files, rel)
-		return nil
-	})
-	return files, err
+		}},
+		{"go build", func() error { _, err := run(target, stream, "go", "build", "./..."); return err }},
+	}
 }
 
-func camel(s string) string {
-	var b strings.Builder
-	for _, part := range strings.Split(s, "-") {
-		if part != "" {
-			b.WriteString(strings.ToUpper(part[:1]) + part[1:])
+// runSteps runs steps in order, stopping at the first failure, and returns
+// the status of each step run. On failure the last status is "fail" and the
+// error names the step.
+func runSteps(g *globals, steps []namedStep) ([]step, error) {
+	var out []step
+	for _, s := range steps {
+		g.progressf("==> %s\n", s.name)
+		start := time.Now()
+		err := s.fn()
+		st := step{Name: s.name, Status: "pass", DurationMS: time.Since(start).Milliseconds()}
+		if err != nil {
+			st.Status, st.Note = "fail", err.Error()
+			return append(out, st), fmt.Errorf("%s failed: %w", s.name, err)
 		}
+		out = append(out, st)
 	}
-	return b.String()
-}
-
-// relPath returns a go.mod-compatible relative path from dir to target.
-func relPath(dir, target string) string {
-	r, err := filepath.Rel(dir, target)
-	if err != nil {
-		return target
-	}
-	r = filepath.ToSlash(r)
-	if !strings.HasPrefix(r, ".") {
-		r = "./" + r
-	}
-	return r
-}
-
-const weftModule = "github.com/ritwikmitra/go-weft"
-
-// resolveWeftVersion picks the weft version a new service depends on: the
-// flag, else the version this CLI was installed at (all weft modules are
-// released together), else the latest published release.
-func resolveWeftVersion(flag string) (string, error) {
-	if flag != "" {
-		if !strings.HasPrefix(flag, "v") {
-			flag = "v" + flag
-		}
-		return flag, nil
-	}
-	if v := cliVersion(); strings.HasPrefix(v, "v") {
-		return v, nil
-	}
-	out, err := run(os.TempDir(), false, "go", "list", "-m", "-f", "{{.Version}}", weftModule+"@latest")
-	if err != nil {
-		return "", fmt.Errorf("cannot find the latest weft release (pass --weft-version or --weft-replace): %w", err)
-	}
-	return strings.TrimSpace(out), nil
+	return out, nil
 }

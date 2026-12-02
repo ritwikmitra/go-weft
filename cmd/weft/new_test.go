@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -20,7 +21,7 @@ func TestRender(t *testing.T) {
 	want := []string{"api/order_api/v1/order_api.proto", "cmd/order-api/main.go", ".gitignore", "AGENTS.md",
 		"go.mod", "tools/go.mod", "tools/buf.mod", "buf.yaml", "buf.gen.yaml", "service.yaml", "internal/handler/handler.go"}
 	for _, w := range want {
-		if !contains(files, w) {
+		if !slices.Contains(files, w) {
 			t.Errorf("missing %s in %v", w, files)
 		}
 	}
