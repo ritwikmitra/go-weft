@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/ritwikmitra/go-weft {{.WeftVersion}}
+	github.com/ritwikmitra/go-weft/otel {{.WeftVersion}}
 	github.com/ritwikmitra/go-weft/protohttp {{.WeftVersion}}
 	github.com/ritwikmitra/go-weft/transport/grpc {{.WeftVersion}}
 )
@@ -11,6 +12,7 @@ require (
 
 replace (
 	github.com/ritwikmitra/go-weft => {{.WeftReplace}}
+	github.com/ritwikmitra/go-weft/otel => {{.WeftReplace}}/otel
 	github.com/ritwikmitra/go-weft/protohttp => {{.WeftReplace}}/protohttp
 	github.com/ritwikmitra/go-weft/transport/grpc => {{.WeftReplace}}/transport/grpc
 )

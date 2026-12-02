@@ -92,17 +92,23 @@ func NewServer(cfg Config, opts ...Option) *Server {
 // per request.
 func (s *Server) Register(rt Route) {
 	h := s.chain(rt.Handler)
+	// A request that fails to decode still runs through the chain, so
+	// logging and telemetry count it; the handler just returns the error.
+	failed := s.chain(func(_ context.Context, req any) (any, error) { return nil, req.(decodeFailure).err })
 	maxBody := int64(s.cfg.MaxBody)
 	s.mux.HandleFunc(rt.Method+" "+rt.Path, func(w http.ResponseWriter, r *http.Request) {
 		if maxBody > 0 && r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		}
-		ctx := transport.NewServerContext(r.Context(), &httpTransport{op: rt.Operation, req: r.Header, reply: w.Header()})
+		ctx := transport.NewServerContext(r.Context(), &httpTransport{
+			op: rt.Operation, method: rt.Method, route: rt.Path, req: r.Header, reply: w.Header(),
+		})
 		var req any
 		if rt.Decode != nil {
 			var err error
 			if req, err = rt.Decode(r); err != nil {
-				WriteError(w, decodeError(err))
+				_, err = failed(ctx, decodeFailure{decodeError(err)})
+				WriteError(w, err)
 				return
 			}
 		}
@@ -188,10 +194,17 @@ func encodeJSON(w http.ResponseWriter, _ *http.Request, v any) error {
 	return json.NewEncoder(w).Encode(v)
 }
 
+// decodeFailure is the request value passed through the chain when the
+// body or parameters could not be decoded.
+type decodeFailure struct{ err error }
+
 type httpTransport struct {
-	op         string
-	req, reply http.Header
+	op, method, route string
+	req, reply        http.Header
 }
+
+func (t *httpTransport) Method() string { return t.method }
+func (t *httpTransport) Route() string  { return t.route }
 
 func (t *httpTransport) Kind() transport.Kind            { return transport.KindHTTP }
 func (t *httpTransport) Operation() string               { return t.op }

@@ -63,6 +63,38 @@ func TestRouteRunsMiddlewareWithTransport(t *testing.T) {
 	}
 }
 
+func TestDecodeFailureRunsMiddleware(t *testing.T) {
+	var code weft.Code
+	var route, method string
+	handlerCalled := false
+	mw := func(next weft.Handler) weft.Handler {
+		return func(ctx context.Context, req any) (any, error) {
+			tr, _ := transport.FromServerContext(ctx)
+			h := tr.(transport.HTTPTransporter)
+			method, route = h.Method(), h.Route()
+			reply, err := next(ctx, req)
+			code = weft.CodeOf(err)
+			return reply, err
+		}
+	}
+	s := newServer(t, func(context.Context, any) (any, error) {
+		handlerCalled = true
+		return nil, nil
+	}, mw)
+	rec := httptest.NewRecorder()
+	// The body exceeds MaxBody (16 bytes), so Decode fails.
+	s.ServeHTTP(rec, httptest.NewRequest("POST", "/v1/greet/ada", strings.NewReader(strings.Repeat("x", 64))))
+	if rec.Code != http.StatusRequestEntityTooLarge && rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if handlerCalled {
+		t.Fatal("handler ran after a decode failure")
+	}
+	if code == weft.CodeOK || method != "POST" || route != "/v1/greet/{name}" {
+		t.Fatalf("middleware saw code=%v method=%q route=%q", code, method, route)
+	}
+}
+
 func TestErrorsAreJSON(t *testing.T) {
 	s := newServer(t, func(context.Context, any) (any, error) {
 		return nil, weft.NewError(weft.CodeNotFound, "NO_SUCH_PERSON", "nobody called ada")

@@ -33,6 +33,14 @@ type Transporter interface {
 	ReplyHeader() Header
 }
 
+// HTTPTransporter is implemented by the Transporter of HTTP requests. It
+// gives telemetry the method and route pattern without importing net/http.
+type HTTPTransporter interface {
+	Transporter
+	Method() string // "GET", "POST", ...
+	Route() string  // the registered path pattern, e.g. "/v1/orders/{id}"
+}
+
 type serverKey struct{}
 
 // NewServerContext returns a context carrying tr.

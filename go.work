@@ -8,6 +8,7 @@ use (
 	./cmd/protoc-gen-weft-http
 	./cmd/weft
 	./examples/hello
+	./otel
 	./protohttp
 	./transport/grpc
 )

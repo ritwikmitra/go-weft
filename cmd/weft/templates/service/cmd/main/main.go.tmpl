@@ -3,12 +3,14 @@
 //	go run ./cmd/{{.Name}}                          # uses service.yaml if present
 //	go run ./cmd/{{.Name}} --set transport.http.addr=:8081
 //	go run ./cmd/{{.Name}} --print-config effective
+//	weft dev run                                    # with Grafana, Tempo, Loki, Prometheus
 package main
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 
 	"github.com/ritwikmitra/go-weft"
@@ -16,6 +18,7 @@ import (
 	"github.com/ritwikmitra/go-weft/config"
 	"github.com/ritwikmitra/go-weft/health"
 	"github.com/ritwikmitra/go-weft/middleware"
+	weftotel "github.com/ritwikmitra/go-weft/otel"
 	whttp "github.com/ritwikmitra/go-weft/transport/http"
 	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
 
@@ -41,8 +44,18 @@ func main() {
 }
 
 func run(cfg conf.Config) error {
-	logger := weft.NewLogger(cfg.App.Log, os.Stdout).With("service", cfg.App.Name)
-	mw := middleware.Defaults(logger, cfg.Resilience.Timeout)
+	ctx := context.Background()
+	// Telemetry first: the logger adds trace IDs to every line and, when
+	// telemetry.endpoint is set, exports logs alongside traces and metrics.
+	base := weft.NewLogger(cfg.App.Log, os.Stdout).With("service", cfg.App.Name)
+	tel, err := weftotel.New(ctx, cfg.Telemetry, cfg.App, weftotel.WithLogger(base))
+	if err != nil {
+		return err
+	}
+	logger := slog.New(tel.LogHandler(base.Handler()))
+	// The tracing middleware goes first so recovered panics and timeouts are
+	// recorded on the span and request logs carry its trace ID.
+	mw := append([]weft.Middleware{tel.Middleware()}, middleware.Defaults(logger, cfg.Resilience.Timeout)...)
 	svc := handler.New{{.Service}}Service()
 
 	httpSrv := whttp.NewServer(cfg.Transport.HTTP, whttp.Middleware(mw...), whttp.Logger(logger))
@@ -55,7 +68,9 @@ func run(cfg conf.Config) error {
 	app := weft.New(cfg.App,
 		weft.Logger(logger),
 		weft.Health(checker),
-		weft.Servers(admin.NewServer(cfg.Admin, checker, logger), grpcSrv, httpSrv),
+		// Servers stop in reverse order, so telemetry stops last and flushes
+		// everything the other servers recorded while draining.
+		weft.Servers(tel, admin.NewServer(cfg.Admin, checker, logger), grpcSrv, httpSrv),
 	)
-	return app.Run(context.Background())
+	return app.Run(ctx)
 }

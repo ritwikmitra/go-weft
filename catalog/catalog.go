@@ -92,6 +92,21 @@ var entries = map[string]Entry{
 		Cause: "golangci-lint reported an issue.",
 		Fix:   "Read the linter name in the message and fix the code.",
 	},
+	"WEFT1401": {
+		Title: "Telemetry export failing",
+		Cause: "Spans, metrics or logs could not be sent to the OTLP collector at telemetry.endpoint: it is unreachable, rejecting the data, or too slow. Requests are not affected; telemetry is dropped. This is logged at most once a minute.",
+		Fix:   "Check that the collector is running and telemetry.endpoint and telemetry.protocol match it (gRPC is usually :4317, HTTP :4318). Locally, run `weft dev up`.",
+	},
+	"WEFT1402": {
+		Title: "Invalid telemetry config",
+		Cause: "otel.New could not build an exporter or resource from the telemetry config, or sample_ratio is outside 0 to 1.",
+		Fix:   "Run `go run ./cmd/<service> --print-config effective` and fix the telemetry section; the error names the bad value.",
+	},
+	"WEFT1403": {
+		Title: "Local telemetry stack unavailable",
+		Cause: "`weft dev` needs Docker or Podman to run the grafana/otel-lgtm container, and none was found or its daemon is not running, or the container did not become ready in time.",
+		Fix:   "Install and start Docker Desktop, Podman or colima, then rerun. If the container started but is not ready, read its logs with `docker logs weft-lgtm`; the first start downloads the image and can take a few minutes.",
+	},
 }
 
 // Lookup returns the entry for code (case-insensitive).

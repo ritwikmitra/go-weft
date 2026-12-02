@@ -7,6 +7,7 @@ import (
 
 	"github.com/ritwikmitra/go-weft"
 	"github.com/ritwikmitra/go-weft/admin"
+	weftotel "github.com/ritwikmitra/go-weft/otel"
 	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
 	whttp "github.com/ritwikmitra/go-weft/transport/http"
 )
@@ -14,10 +15,11 @@ import (
 // Config is the root configuration, loaded from service.yaml, WEFT_*
 // environment variables and --set flags.
 type Config struct {
-	App        weft.Config  `yaml:"app"`
-	Transport  Transport    `yaml:"transport"`
-	Admin      admin.Config `yaml:"admin"`
-	Resilience Resilience   `yaml:"resilience"`
+	App        weft.Config     `yaml:"app"`
+	Transport  Transport       `yaml:"transport"`
+	Admin      admin.Config    `yaml:"admin"`
+	Telemetry  weftotel.Config `yaml:"telemetry"`
+	Resilience Resilience      `yaml:"resilience"`
 }
 
 // Transport configures the HTTP and gRPC servers.

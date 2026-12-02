@@ -432,7 +432,7 @@ users.Invalidate(ctx, id)           // after a write
 ## 8. Milestones
 
 1. ✅ **Core** (scaffolded 2026-12-02; see README.md): `weft.App`, `net/http` and grpc-go transports, middleware, errors, config with defaults and schema, `weft new`, `weft gen`, `weft check`. Benchmarks and size budget in CI from day one.
-2. **Telemetry:** `weft/otel`, slog bridge, RED metrics, `weft dev` with otel-lgtm.
+2. ✅ **Telemetry** (2026-12-02): `weft/otel`, slog bridge, RED metrics, `weft dev` with otel-lgtm. Export is off until `telemetry.endpoint` is set; the OTel SDK adds ~4.4 MB to a service binary, so the size budget is now 20 MiB.
 3. **Resilience and load protection:** breaker, shedder, retry budget, limiter, all driven by proto annotations, plus `weft/load` (coalescing, batching, per-dependency guards).
 4. **Mesh:** `weft platform install` (Istio ambient), generated waypoints, AuthorizationPolicy, Gateway, mesh retries disabled.
 5. **Messaging and data:** `weft/pubsub` with NATS (default) and Kafka adapters, outbox, pgx with sqlc and goose, `weft/cache` with otter, redis and natskv backends, leases, and NATS invalidation.

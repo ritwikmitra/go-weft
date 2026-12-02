@@ -4,6 +4,6 @@
 #   go run golang.org/x/perf/cmd/benchstat@latest old.txt new.txt
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for m in . protohttp transport/grpc; do
+for m in . protohttp transport/grpc otel; do
   (cd "$m" && go test -run='^$' -bench=. -benchmem -count="${COUNT:-6}" ./...)
 done

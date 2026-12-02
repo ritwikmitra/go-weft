@@ -141,6 +141,9 @@ func (s *Server) Addr() string {
 }
 
 func (s *Server) unary(ctx context.Context, req any, info *ggrpc.UnaryServerInfo, handler ggrpc.UnaryHandler) (any, error) {
+	if infraMethod(info.FullMethod) {
+		return handler(ctx, req)
+	}
 	md, _ := metadata.FromIncomingContext(ctx)
 	tr := &grpcTransport{op: info.FullMethod, req: header(md), reply: header{}}
 	ctx = transport.NewServerContext(ctx, tr)
@@ -158,6 +161,13 @@ func (s *Server) stream(srv any, ss ggrpc.ServerStream, info *ggrpc.StreamServer
 	md, _ := metadata.FromIncomingContext(ss.Context())
 	tr := &grpcTransport{op: info.FullMethod, req: header(md), reply: header{}}
 	return ToStatus(handler(srv, &wrappedStream{ServerStream: ss, ctx: transport.NewServerContext(ss.Context(), tr)}))
+}
+
+// infraMethod reports whether method belongs to the health or reflection
+// services. Those bypass the middleware chain, so probes do not show up in
+// request logs, traces and metrics.
+func infraMethod(method string) bool {
+	return strings.HasPrefix(method, "/grpc.health.v1.") || strings.HasPrefix(method, "/grpc.reflection.")
 }
 
 type wrappedStream struct {
@@ -179,6 +189,15 @@ func (h header) Get(k string) string {
 func (h header) Set(k, v string)          { h[strings.ToLower(k)] = []string{v} }
 func (h header) Add(k, v string)          { k = strings.ToLower(k); h[k] = append(h[k], v) }
 func (h header) Values(k string) []string { return h[strings.ToLower(k)] }
+
+// Keys lists the keys, which makes header an OpenTelemetry TextMapCarrier.
+func (h header) Keys() []string {
+	ks := make([]string, 0, len(h))
+	for k := range h {
+		ks = append(ks, k)
+	}
+	return ks
+}
 
 type grpcTransport struct {
 	op         string

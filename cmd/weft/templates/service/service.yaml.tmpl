@@ -5,3 +5,8 @@ app:
   name: {{.Name}}
   log:
     format: text   # json in production
+
+# Telemetry is off until an OTLP endpoint is set; `weft dev run` sets it to
+# the local Grafana stack. In Kubernetes point it at the collector, e.g.
+#   telemetry:
+#     endpoint: otel-collector.observability:4317

@@ -22,7 +22,19 @@ weft check --json        # gofmt, vet, gen drift, tests (+ golangci-lint if inst
 weft explain WEFT1301    # what an error code means and how to fix it
 weft config defaults     # every config key, its default and env var
 go run ./cmd/{{.Name}}   # HTTP :8080, gRPC :9090, admin :9091
+weft dev run             # same, with traces, metrics and logs in Grafana (localhost:3000)
+weft dev down            # remove the local telemetry stack
 ```
+
+## Telemetry
+
+Every request gets a server span and RED metrics (`http.server.request.duration`,
+`rpc.server.call.duration`) from `tel.Middleware()`; there is nothing to add per
+handler. Log with the request context (`logger.InfoContext(ctx, ...)`) so lines
+carry `trace_id`. For outgoing calls, use `tel.GRPCClient()` as a dial option and
+`tel.HTTPTransport(nil)` as the `http.Client` transport so the trace continues.
+Custom spans and metrics: `otel.Tracer(...)` and `otel.Meter(...)` from
+`go.opentelemetry.io/otel` use the providers weft installs.
 
 ## Workflow for a change
 
@@ -37,3 +49,4 @@ go run ./cmd/{{.Name}}   # HTTP :8080, gRPC :9090, admin :9091
 - Never edit files under `gen/`.
 - Handlers take the request `ctx`; never use `context.Background()` in a handler.
 - Branch on error `Code` and `Reason`, never on `Message`.
+- Pass `ctx` to loggers and clients so traces stay connected.

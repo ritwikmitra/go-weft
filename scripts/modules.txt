@@ -1,6 +1,7 @@
 .
 protohttp
 transport/grpc
+otel
 cmd/protoc-gen-weft-http
 cmd/weft
 examples/hello
