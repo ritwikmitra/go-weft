@@ -36,9 +36,9 @@ func checkVet() ([]finding, string, error) {
 }
 
 // checkGenDrift regenerates into a temporary directory and reports every
-// file in gen/ that is missing, stale or different (WEFT1301), and an
-// options proto that differs from this CLI's. It is skipped without a
-// buf.gen.yaml; generation or read failures fail the step.
+// file in gen/ or deploy/gen/mesh/ that is missing, stale or different
+// (WEFT1301), and an options proto that differs from this CLI's. It is
+// skipped without a buf.gen.yaml; generation or read failures fail the step.
 func checkGenDrift() ([]finding, string, error) {
 	if _, err := os.Stat("buf.gen.yaml"); err != nil {
 		return nil, "skipped: no buf.gen.yaml", nil
@@ -56,30 +56,36 @@ func checkGenDrift() ([]finding, string, error) {
 		fs = append(fs, finding{Rule: "WEFT1301", Tool: "gen", File: optionsProto,
 			Message: "weft options proto is missing or differs from this CLI's version", Fix: "weft gen"})
 	}
-	want, err := hashTree(filepath.Join(tmp, "gen"))
-	if err != nil {
-		return nil, "", err
+	for _, root := range []string{"gen", meshDir} {
+		want, err := hashTree(filepath.Join(tmp, root))
+		if err != nil {
+			return nil, "", err
+		}
+		have, err := hashTree(root)
+		if err != nil {
+			return nil, "", err
+		}
+		fs = append(fs, genDrift(root, want, have)...)
 	}
-	have, err := hashTree("gen")
-	if err != nil {
-		return nil, "", err
-	}
-	return append(fs, genDrift(want, have)...), "", nil
+	return fs, "", nil
 }
 
 // genDrift compares the generated tree want with the checked-in tree have
-// (both from hashTree) and returns a WEFT1301 finding per difference.
-func genDrift(want, have map[string]string) []finding {
+// (both from hashTree, under root) and returns a WEFT1301 finding per
+// difference.
+func genDrift(root string, want, have map[string]string) []finding {
 	all := maps.Clone(want)
 	maps.Copy(all, have)
 	var fs []finding
 	for _, p := range slices.Sorted(maps.Keys(all)) {
-		f := finding{Rule: "WEFT1301", Tool: "gen", File: "gen/" + p}
-		switch w, h := want[p], have[p]; {
-		case h == "":
+		f := finding{Rule: "WEFT1301", Tool: "gen", File: root + "/" + p}
+		w, inWant := want[p]
+		h, inHave := have[p]
+		switch {
+		case !inHave:
 			f.Message = "generated file is missing"
-		case w == "":
-			f.Message = "file in gen/ is not produced by the protos (stale)"
+		case !inWant:
+			f.Message = "file in " + root + "/ is not produced by weft gen (stale)"
 		case w != h:
 			f.Message = "generated file is out of date or was edited by hand"
 		default:

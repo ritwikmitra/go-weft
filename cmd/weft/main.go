@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -57,7 +58,7 @@ func main() {
 	}
 	root.PersistentFlags().BoolVar(&g.json, "json", false, "write machine-readable JSON to stdout")
 	root.PersistentFlags().StringVarP(&g.dir, "dir", "C", "", "run as if started in this directory")
-	root.AddCommand(newCmd(g), genCmd(g), checkCmd(g), explainCmd(g), configCmd(g), devCmd(g), &cobra.Command{
+	root.AddCommand(newCmd(g), genCmd(g), checkCmd(g), explainCmd(g), configCmd(g), devCmd(g), platformCmd(g), &cobra.Command{
 		Use:   "version",
 		Short: "Print the CLI version",
 		RunE: func(*cobra.Command, []string) error {
@@ -100,4 +101,41 @@ func (g *globals) print(v any, human string) error {
 	}
 	fmt.Println(human)
 	return nil
+}
+
+// namedStep is one step of a multi-step command (weft new, weft platform install).
+type namedStep struct {
+	name string
+	fn   func() error
+}
+
+// runSteps runs steps in order, stopping at the first failure, and returns
+// the status of each step run. On failure the last status is "fail" and the
+// error names the step.
+func runSteps(g *globals, steps []namedStep) ([]step, error) {
+	var out []step
+	for _, s := range steps {
+		g.progressf("==> %s\n", s.name)
+		start := time.Now()
+		err := s.fn()
+		st := step{Name: s.name, Status: "pass", DurationMS: time.Since(start).Milliseconds()}
+		if err != nil {
+			st.Status, st.Note = "fail", err.Error()
+			return append(out, st), fmt.Errorf("%s failed: %w", s.name, err)
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+// stepsFailed reports a failed runSteps: with --json it prints out plus the
+// steps and the error, then exits with status 1; otherwise it returns err
+// for main to print.
+func (g *globals) stepsFailed(out map[string]any, steps []step, err error) error {
+	if !g.json {
+		return err
+	}
+	out["steps"], out["error"] = steps, err.Error()
+	_ = g.print(out, "")
+	return exitError(1)
 }

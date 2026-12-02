@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -49,12 +48,8 @@ itself, point --weft-replace at a local checkout instead:
 			if !f.noGen {
 				more, err := runSteps(g, setupSteps(g, target, d))
 				steps = append(steps, more...)
-				if err != nil && g.json {
-					_ = g.print(map[string]any{"dir": target, "files": files, "steps": steps, "error": steps[len(steps)-1].Name + " failed"}, "")
-					return exitError(1)
-				}
 				if err != nil {
-					return err
+					return g.stepsFailed(map[string]any{"dir": target, "files": files}, steps, err)
 				}
 			}
 			next := []string{"cd " + d.Name, "go run ./cmd/" + d.Name, "curl localhost:8080/v1/hello/Ada", "weft check"}
@@ -119,14 +114,9 @@ func (d *serviceData) replaceWeft(target, checkout string) error {
 	return nil
 }
 
-// namedStep is one setup step of `weft new`.
-type namedStep struct {
-	name string
-	fn   func() error
-}
-
 // setupSteps are the steps that make the rendered service at target build:
-// install the code-generation tools, generate, tidy and build.
+// install the code-generation tools, generate code, tidy, generate the mesh
+// manifests and build.
 func setupSteps(g *globals, target string, d serviceData) []namedStep {
 	stream := !g.json
 	return []namedStep{
@@ -141,32 +131,16 @@ func setupSteps(g *globals, target string, d serviceData) []namedStep {
 				weftModule+"/cmd/protoc-gen-weft-http@"+d.WeftVersion)
 			return err
 		}},
-		{"weft gen", func() error { _, err := generate(target, stream, ""); return err }},
+		{"generate code", func() error { _, err := generateProtos(target, stream, ""); return err }},
 		{"go mod tidy", func() error {
 			// tools/go.mod is maintained by `go get -tool`; tidying it would
 			// also scan the service's packages.
 			_, err := run(target, stream, "go", "mod", "tidy")
 			return err
 		}},
+		// Mesh manifests come from the service's own config, so the
+		// service must build first.
+		{"generate mesh", func() error { _, err := generateMesh(target, ""); return err }},
 		{"go build", func() error { _, err := run(target, stream, "go", "build", "./..."); return err }},
 	}
-}
-
-// runSteps runs steps in order, stopping at the first failure, and returns
-// the status of each step run. On failure the last status is "fail" and the
-// error names the step.
-func runSteps(g *globals, steps []namedStep) ([]step, error) {
-	var out []step
-	for _, s := range steps {
-		g.progressf("==> %s\n", s.name)
-		start := time.Now()
-		err := s.fn()
-		st := step{Name: s.name, Status: "pass", DurationMS: time.Since(start).Milliseconds()}
-		if err != nil {
-			st.Status, st.Note = "fail", err.Error()
-			return append(out, st), fmt.Errorf("%s failed: %w", s.name, err)
-		}
-		out = append(out, st)
-	}
-	return out, nil
 }

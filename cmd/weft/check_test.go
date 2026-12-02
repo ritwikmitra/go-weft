@@ -8,14 +8,14 @@ import (
 )
 
 func TestGenDrift(t *testing.T) {
-	want := map[string]string{"a.go": "a", "b.go": "b", "same.go": "s"}
-	have := map[string]string{"b.go": "edited", "c.go": "c", "same.go": "s"}
+	want := map[string]string{"a.go": "a", "b.go": "b", "same.go": "s", "empty.go": ""}
+	have := map[string]string{"b.go": "edited", "c.go": "", "same.go": "s", "empty.go": ""}
 	got := map[string]string{}
-	for _, f := range genDrift(want, have) {
+	for _, f := range genDrift("gen", want, have) {
 		got[f.File] = f.Message
 	}
 	if len(got) != 3 || got["gen/a.go"] != "generated file is missing" ||
-		got["gen/c.go"] != "file in gen/ is not produced by the protos (stale)" ||
+		got["gen/c.go"] != "file in gen/ is not produced by weft gen (stale)" ||
 		got["gen/b.go"] != "generated file is out of date or was edited by hand" {
 		t.Fatalf("findings %v", got)
 	}

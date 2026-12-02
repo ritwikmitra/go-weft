@@ -178,7 +178,7 @@ caches:                    # only if you import weft/cache
     early_refresh: xfetch  # xfetch | none
     invalidate_via: nats   # nats | none
 pubsub: { driver: nats }   # nats | kafka
-mesh: { provider: istio-ambient, waypoint: auto }
+mesh: { provider: istio-ambient, waypoint: auto, callers: [], gateway: { hosts: [] } }
 ```
 
 ### 4.6 Service mesh and discovery (set up by `weft`)
@@ -190,7 +190,7 @@ mesh: { provider: istio-ambient, waypoint: auto }
 | Discovery | ✅ Kubernetes Services plus the mesh. A client dials `orders.<ns>.svc:9090` | No etcd or Consul; the same code works in `weft dev` through compose DNS |
 | L7 / gRPC load balancing | ✅ `weft` creates a **waypoint** for namespaces whose services use gRPC | ⚠️ ztunnel is L4 only; per-request balancing of long-lived HTTP/2 connections needs a waypoint |
 | Install | ✅ `weft platform install` installs a pinned Istio ambient profile, labels namespaces, and sets up Gateway API CRDs | Works out of the box |
-| Policy from the spec | ✅ Generated `AuthorizationPolicy` (who may call whom, from `dependencies:`), `PeerAuthentication STRICT` | mTLS and least-privilege by default |
+| Policy from the spec | ✅ Generated `AuthorizationPolicy` (who may call whom, from the callee's `mesh.callers`), `PeerAuthentication STRICT` | mTLS and least-privilege by default; the owner of a service decides who may call it |
 | Division of work | ✅ **The application owns timeouts, retries and circuit breakers** (it knows which methods are idempotent). **The mesh owns mTLS, discovery, load balancing and traffic shifting.** Generated config turns off mesh-level retries | Avoids multiplied retries (app × mesh). ⚠️ Istio retries by default unless told not to |
 | Ingress | ✅ Istio's Gateway API implementation | One less component than a separate Envoy Gateway or nginx |
 
@@ -434,7 +434,7 @@ users.Invalidate(ctx, id)           // after a write
 1. ✅ **Core** (scaffolded 2026-12-02; see README.md): `weft.App`, `net/http` and grpc-go transports, middleware, errors, config with defaults and schema, `weft new`, `weft gen`, `weft check`. Benchmarks and size budget in CI from day one.
 2. ✅ **Telemetry** (2026-12-02): `weft/otel`, slog bridge, RED metrics, `weft dev` with otel-lgtm. Export is off until `telemetry.endpoint` is set; the OTel SDK adds ~4.4 MB to a service binary, so the size budget is now 20 MiB.
 3. ✅ **Resilience and load protection** (2026-12-02): breaker, shedder, retry budget, limiter, all driven by proto annotations, plus `weft/load` (coalescing, batching, per-dependency guards). The breaker does not count locally rejected calls (as go-zero), so it recovers within one window. The `weft.v1` options are read from the request's descriptors by `protoc-gen-weft-http`, which also writes the policies; a separate `protoc-gen-weft` plugin can come later.
-4. **Mesh:** `weft platform install` (Istio ambient), generated waypoints, AuthorizationPolicy, Gateway, mesh retries disabled.
+4. ✅ **Mesh** (2026-12-02): `weft platform install` (Gateway API v1.6.3, Istio 1.32.1 ambient via Helm, shared ingress Gateway, `defaultHttpRetryPolicy.attempts: 0`) and `deploy/gen/mesh/` from `weft gen`: ambient Namespace, ServiceAccount, Service, PeerAuthentication STRICT, deny-by-default AuthorizationPolicy, a per-namespace waypoint for gRPC services, HTTPRoute. Allowed callers come from the callee's `mesh.callers`, not from callers' `dependencies:`: a caller-written ALLOW policy would let any team grant itself access and would switch the callee to deny-by-default without its owner knowing. Deployments wait for milestone 6.
 5. **Messaging and data:** `weft/pubsub` with NATS (default) and Kafka adapters, outbox, pgx with sqlc and goose, `weft/cache` with otter, redis and natskv backends, leases, and NATS invalidation.
 6. **Deployment:** ko, Kustomize, Argo CD and Rollouts with SLO gates, KEDA, PGO pipeline.
 7. **Agent layer:** `weft mcp`, generated `AGENTS.md`, service MCP tools. (`--json` and `weft explain` start in milestone 1.)

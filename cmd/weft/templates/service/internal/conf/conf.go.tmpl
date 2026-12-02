@@ -6,6 +6,7 @@ import (
 	"github.com/ritwikmitra/go-weft"
 	"github.com/ritwikmitra/go-weft/admin"
 	"github.com/ritwikmitra/go-weft/load"
+	"github.com/ritwikmitra/go-weft/mesh"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
 	"github.com/ritwikmitra/go-weft/resilience"
 	whttp "github.com/ritwikmitra/go-weft/transport/http"
@@ -23,6 +24,9 @@ type Config struct {
 	// Dependencies configures a load.Guard per downstream dependency
 	// (database, external API): timeout, bulkhead, rate limit, breaker.
 	Dependencies load.Dependencies `yaml:"dependencies" doc:"Per-dependency guards, e.g. {postgres: {max_concurrency: 32}}; omitted fields take load.GuardConfig defaults."`
+	// Mesh is read by `weft gen`, which writes the Kubernetes and Istio
+	// resources in deploy/gen/mesh/; the service does not use it at run time.
+	Mesh mesh.Config `yaml:"mesh"`
 }
 
 // Transport configures the HTTP and gRPC servers.

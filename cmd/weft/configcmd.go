@@ -18,7 +18,7 @@ service.yaml, WEFT_* environment variables and any --set flags passed after --.`
 		Args:      cobra.MinimumNArgs(1),
 		ValidArgs: []string{"defaults", "effective", "schema"},
 		RunE: func(_ *cobra.Command, args []string) error {
-			main, err := findMain()
+			main, err := findMain(".")
 			if err != nil {
 				return err
 			}
@@ -30,11 +30,13 @@ service.yaml, WEFT_* environment variables and any --set flags passed after --.`
 	return c
 }
 
-// findMain returns the single ./cmd/<name> package of the service.
-func findMain() (string, error) {
-	matches, _ := filepath.Glob("cmd/*/main.go")
+// findMain returns the single ./cmd/<name> package of the service in dir,
+// relative to dir.
+func findMain(dir string) (string, error) {
+	matches, _ := filepath.Glob(filepath.Join(dir, "cmd/*/main.go"))
 	if len(matches) != 1 {
-		return "", fmt.Errorf("expected exactly one cmd/<name>/main.go, found %d; run from the service root or use -C", len(matches))
+		return "", fmt.Errorf("expected exactly one cmd/<name>/main.go in %s, found %d; run from the service root or use -C", dir, len(matches))
 	}
-	return "./" + filepath.Dir(matches[0]), nil
+	rel, err := filepath.Rel(dir, filepath.Dir(matches[0]))
+	return "./" + filepath.ToSlash(rel), err
 }

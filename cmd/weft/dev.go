@@ -125,7 +125,7 @@ service's own output.`,
 			main := "./" + filepath.ToSlash(filepath.Clean(cmdDir))
 			if cmdDir == "" {
 				var err error
-				if main, err = findMain(); err != nil {
+				if main, err = findMain("."); err != nil {
 					return err
 				}
 			}

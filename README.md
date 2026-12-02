@@ -2,7 +2,7 @@
 
 *Weave resilient services.* An opinionated Go microservice framework for people and AI agents, inspired by go-zero, go-kratos and go-zero-looklook. The design and library choices are in [framework-preferences.md](framework-preferences.md).
 
-> Status: **milestone 3** (core, telemetry, resilience and load protection).
+> Status: **milestone 4** (core, telemetry, resilience and load protection, mesh).
 
 ## Quickstart
 
@@ -17,11 +17,26 @@ go run ./cmd/orders                              # HTTP :8080, gRPC :9090, admin
 curl localhost:8080/v1/hello/Ada                 # {"message":"Hello, Ada!"}
 weft check                                       # gofmt, vet, gen drift, tests, lint
 weft dev run                                     # same service + Grafana on :3000 (needs Docker or Podman)
+weft platform install                            # Istio ambient + Gateway API in the current cluster (kubectl, helm)
+kubectl apply -k deploy/gen/mesh                 # the service's namespace, Service, identity and policies
 ```
 
 The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way.
 
 ## What's included
+
+### Milestone 4: mesh
+
+| Piece | Where | Notes |
+|---|---|---|
+| Platform install | `weft platform install\|status` | Gateway API CRDs v1.6.3, Istio 1.32.1 in ambient mode (Helm: base, istiod, cni, ztunnel) and a shared ingress Gateway, `istio-ingress/weft-gateway`. Safe to repeat; `--dry-run` prints the commands; `--context`, `--json` |
+| Mesh retries off | `meshConfig.defaultHttpRetryPolicy.attempts: 0` | The application owns retries (`resilience`), so the gateway and waypoints do not retry; otherwise Istio retries twice |
+| Mesh config | `mesh:` in `service.yaml` (`mesh.Config`) | `namespace`, `waypoint: auto\|always\|never`, `callers`, `gateway: {hosts, paths}`. Checked at startup and by `weft gen` |
+| Generated resources | `weft gen` → `deploy/gen/mesh/` | Namespace (ambient), ServiceAccount, Service, PeerAuthentication `STRICT`, AuthorizationPolicy, waypoint, HTTPRoute, kustomization. `weft check` reports drift |
+| Least privilege | `mesh.callers` | Only the listed services may call; everyone else is denied, also with no callers listed. Enforced by ztunnel, or by the waypoint for services behind one (the pods then accept only the waypoint and the gateway) |
+| L7 balancing | `waypoint: auto` | Services that serve gRPC go through the namespace waypoint, which balances each request instead of each HTTP/2 connection |
+
+Allowed callers are declared by the service being called, not taken from each caller's `dependencies:`. That way only the owning service decides who may call it, and a caller cannot turn another team's workload to deny-by-default. Verified on a kind cluster: allowed callers pass, others get `RBAC: access denied`, plaintext is refused, calling a pod directly does not bypass the waypoint, kubelet probes still work, and the gateway and waypoint carry no retry policy.
 
 ### Milestone 3: resilience and load protection
 
@@ -123,4 +138,4 @@ It tags the root module (`v0.2.0`), tidies the sub-modules against it, then tags
 
 ## Not yet (later milestones)
 
-`weft/cache`, NATS/Kafka, Postgres, the Istio mesh setup, Kubernetes manifests, `weft mcp`. See §8 of the preferences doc.
+`weft/cache`, NATS/Kafka, Postgres, Deployments and the rest of the Kubernetes manifests (milestone 6), `weft mcp`. See §8 of the preferences doc.

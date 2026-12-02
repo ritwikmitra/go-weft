@@ -10,3 +10,12 @@ app:
 # the local Grafana stack. In Kubernetes point it at the collector, e.g.
 #   telemetry:
 #     endpoint: otel-collector.observability:4317
+
+# Service mesh (Istio ambient). `weft gen` writes the Namespace, Service,
+# identity and least-privilege policies to deploy/gen/mesh/. Only the
+# services listed in callers may call this one, e.g.
+#   mesh:
+#     callers: [web, billing.finance]   # name (same namespace) or name.namespace
+#     gateway:
+#       hosts: [api.example.com]        # expose HTTP through the weft gateway
+#       paths: [/v1/{{.Name}}]

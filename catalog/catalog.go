@@ -152,6 +152,31 @@ var entries = map[string]Entry{
 		Cause: "dependencies.<name>.max_concurrency calls to the dependency were already running and no slot freed up within max_wait, so the call was not made (RESOURCE_EXHAUSTED, reason DEPENDENCY_BUSY). This keeps a slow dependency from tying up every request.",
 		Fix:   "Find why the dependency is slow. If it can take more load, raise max_concurrency (and the pool size of its client to match) or max_wait.",
 	},
+	"WEFT1701": {
+		Title: "Platform tool not installed",
+		Cause: "`weft platform` needs kubectl and helm on the PATH to talk to the cluster.",
+		Fix:   "Install kubectl (https://kubernetes.io/docs/tasks/tools/) and helm (https://helm.sh/docs/intro/install/), then run the command again.",
+	},
+	"WEFT1702": {
+		Title: "No Kubernetes cluster reachable",
+		Cause: "kubectl has no current context, or the cluster behind it did not answer.",
+		Fix:   "Check `kubectl config current-context` and `kubectl cluster-info`, or pass --context NAME.",
+	},
+	"WEFT1703": {
+		Title: "Platform install step failed",
+		Cause: "A step of `weft platform install` (Gateway API CRDs, an Istio Helm chart, the ingress gateway) failed or did not become ready in time. The error includes the tool's output.",
+		Fix:   "Read the output, fix the cause (often missing cluster permissions or too little CPU or memory for istiod), and run the command again; every step is safe to repeat. `weft platform status` shows what is installed.",
+	},
+	"WEFT1704": {
+		Title: "Invalid mesh config",
+		Cause: "`weft gen` could not turn the mesh section of service.yaml into manifests: a namespace, caller or host is not a valid Kubernetes or DNS name, a path does not start with /, or gateway hosts are set for a service without an HTTP port.",
+		Fix:   "Fix the listed key in service.yaml; `weft config schema` describes each mesh key.",
+	},
+	"WEFT1705": {
+		Title: "Service config could not be read",
+		Cause: "`weft gen` runs the service with --print-config effective to read its config, and that failed: the service does not build, or its config is invalid.",
+		Fix:   "Run `go build ./...` and `weft config effective` in the service and fix the error they print.",
+	},
 }
 
 // Lookup returns the entry for code (case-insensitive).

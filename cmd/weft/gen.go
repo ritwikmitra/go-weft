@@ -14,21 +14,34 @@ import (
 func genCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "gen",
-		Short: "Generate gen/ from the protos (buf + protoc-gen-go, -go-grpc, -weft-http)",
+		Short: "Generate gen/ from the protos and deploy/gen/mesh/ from the mesh config",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			files, err := generate(".", !g.json, "")
 			if err != nil {
 				return err
 			}
-			return g.print(map[string]any{"files": files}, fmt.Sprintf("Generated %d files in gen/.", len(files)))
+			return g.print(map[string]any{"files": files}, fmt.Sprintf("Generated %d files in gen/ and deploy/gen/.", len(files)))
 		},
 	}
 }
 
-// generate runs buf in dir. With outBase set, output goes to outBase/gen
-// instead of gen (used by `weft check` to detect drift without touching gen/).
+// generate runs generateProtos and then generateMesh, and returns the
+// paths of every generated file. With outBase set, output goes under
+// outBase instead of dir (used by `weft check` to detect drift without
+// touching the service).
 func generate(dir string, stream bool, outBase string) ([]string, error) {
+	files, err := generateProtos(dir, stream, outBase)
+	if err != nil {
+		return nil, err
+	}
+	mesh, err := generateMesh(dir, outBase)
+	return append(files, mesh...), err
+}
+
+// generateProtos runs buf in dir, writing gen/ (under outBase if set), and
+// returns the generated paths. The service need not build yet.
+func generateProtos(dir string, stream bool, outBase string) ([]string, error) {
 	if _, err := os.Stat(filepath.Join(dir, "buf.gen.yaml")); err != nil {
 		return nil, fmt.Errorf("no buf.gen.yaml in %s; run from the service root or use -C", dir)
 	}
