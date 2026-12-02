@@ -135,6 +135,11 @@ func humanReport(r *checkReport) string {
 		status = fmt.Sprintf("FAILED (%d findings)", len(r.Findings))
 	}
 	fmt.Fprintf(&b, "\n%s  [%s]", status, strings.Join(parts, ", "))
+	for _, s := range r.Steps {
+		if s.Status == "fail" && s.Note != "" {
+			fmt.Fprintf(&b, "\n%s failed: %s", s.Name, strings.TrimSpace(s.Note))
+		}
+	}
 	if !r.OK {
 		b.WriteString("\nRun `weft explain <rule>` for details.")
 	}

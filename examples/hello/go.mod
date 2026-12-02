@@ -3,7 +3,7 @@ module github.com/ritwikmitra/go-weft/examples/hello
 go 1.26.0
 
 require (
-	github.com/ritwikmitra/go-weft v0.0.0
+	github.com/ritwikmitra/go-weft v0.1.0
 	github.com/ritwikmitra/go-weft/protohttp v0.0.0
 	github.com/ritwikmitra/go-weft/transport/grpc v0.0.0
 	google.golang.org/genproto/googleapis/api v0.0.0-20260817212433-ac3dfec99bb1

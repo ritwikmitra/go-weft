@@ -9,6 +9,7 @@ while read -r m; do
     cd "$m"
     unformatted=$(gofmt -l . | grep -v '^gen/' || true)
     if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+    case "$m" in examples/*) GOWORK=off go mod tidy -diff ;; esac  # examples build standalone in CI
     go vet ./...
     go test -race -count=1 ./...
   ) || status=1
