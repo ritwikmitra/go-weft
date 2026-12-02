@@ -2,7 +2,7 @@
 
 *Weave resilient services.* An opinionated Go microservice framework for people and AI agents, inspired by go-zero, go-kratos and go-zero-looklook. The design and library choices are in [framework-preferences.md](framework-preferences.md).
 
-> Status: **milestone 6** (core, telemetry, resilience and load protection, mesh, messaging and data, deployment).
+> Status: **milestone 7** (core, telemetry, resilience and load protection, mesh, messaging and data, deployment, agent layer).
 
 ## Quickstart
 
@@ -17,16 +17,29 @@ go run ./cmd/orders                              # HTTP :8080, gRPC :9090, admin
 curl localhost:8080/v1/hello/Ada                 # {"message":"Hello, Ada!"}
 weft check                                       # gofmt, vet, gen drift, tests, lint
 weft dev run                                     # same service + Grafana on :3000 (needs Docker or Podman)
-weft new greeter --with postgres,nats,redis      # + Postgres (sqlc, goose), NATS events via an outbox, a Redis-backed cache
+weft new greeter --with postgres,nats,redis,mcp  # + Postgres (sqlc, goose), NATS events via an outbox, a Redis-backed cache, MCP tools
+claude mcp add weft -- weft mcp                  # weft's own tools for AI agents (also in each service's .mcp.json)
 weft dev up                                      # Grafana + local Postgres, NATS, Valkey containers
 weft platform install --with keda,rollouts       # Istio ambient + Gateway API (+ KEDA, Argo Rollouts) in the current cluster
 weft deploy plan                                 # build the image with ko, diff against the cluster, print a digest
 weft deploy apply --approve <digest>             # apply exactly that plan
 ```
 
-The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way, and `examples/greeter` one generated `--with postgres,nats,redis`.
+The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way, and `examples/greeter` one generated `--with postgres,nats,redis,mcp`.
 
 ## What's included
+
+### Milestone 7: agent layer
+
+| Piece | Where | Notes |
+|---|---|---|
+| `weft mcp` | MCP server on stdio (official Go SDK v1.9.0) | Tools: `scaffold`, `gen`, `check`, `test`, `bench`, `explain`, `config`, `deploy_plan`, `platform_status`, and `traces`, `trace`, `logs`, `slo_status`, which query Tempo, Loki and Prometheus through Grafana (`--grafana`, default the `weft dev` stack). Build tools run this weft binary with `--json`, so they behave exactly like the CLI |
+| Guardrails | `weft mcp` | Every call is appended to an audit log (`~/.config/weft/audit.jsonl`; a call whose entry cannot be written is reported to the agent as failed). There is no apply tool: `deploy_plan` returns a diff and digest for a person to approve. Service names and trace IDs are checked before they go into queries |
+| Service tools | `option (weft.v1.method) = {mcp: true}` | `protoc-gen-weft-http` writes `<Service>MCPTools` with each tool's JSON input schema built from the request message and its comments, and the method comment as the description; `weft/mcp` (separate module) serves them over streamable HTTP at `mcp.addr` (`:9092`/mcp) through the same middleware as HTTP and gRPC (transport kind `mcp`), with errors as `{code, reason, message}`. Requests that are not JSON objects fail `weft gen` (WEFT1505) |
+| Context | `weft new` | `AGENTS.md`, `CLAUDE.md` (imports it), `.mcp.json` (registers `weft mcp`) and a `weft-change` skill (`.claude/skills/`) describing the edit → gen → check → observe → plan workflow; `--with mcp` wires the service's tools |
+| Mesh | `weft gen` | The MCP port is added to the Service, the container and the callers-only AuthorizationPolicy |
+
+Verified with an MCP client over stdio against `weft mcp` (explain, check with findings, traces, trace, logs, slo_status on the local stack, rejected injection attempts, audit entries) and over streamable HTTP against a service generated `--with mcp`, whose tool calls appear in traces and RED metrics like other requests.
 
 ### Milestone 6: deployment
 
@@ -136,6 +149,7 @@ Unused features add nothing to your binary: each heavy dependency lives in its o
 | `.../cache/otter` | core + `otter/v2` |
 | `.../cache/redis` | core + `go-redis/v9` |
 | `.../cache/natskv` | core + `nats.go` |
+| `.../mcp` | core + `protobuf` + the MCP Go SDK |
 | `.../cmd/protoc-gen-weft-http` | protobuf + googleapis annotations (build tool only) |
 | `.../cmd/weft` | core + cobra (CLI only, never linked into services) |
 
@@ -185,4 +199,4 @@ It tags the root module (`v0.2.0`), tidies the sub-modules against it, then tags
 
 ## Not yet (later milestones)
 
-`weft mcp` and service MCP tools (milestone 7), rueidis and Bloom-filter cache adapters, MySQL, Toxiproxy and hot reload in `weft dev`. See §8 of the preferences doc.
+Adapters (milestone 8): connect, zap/zerolog, sonic, vtproto, rueidis and Bloom-filter cache adapters, MySQL, Toxiproxy and hot reload in `weft dev`. See §8 of the preferences doc.

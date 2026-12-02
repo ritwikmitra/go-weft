@@ -32,6 +32,9 @@ type appData struct {
 	Stream     string
 	Brokers    string // Kafka bootstrap servers, comma-separated
 	Queues     []queueData
+	// ServerFaults matches the error.type values the canary counts as
+	// failures (serverFaults).
+	ServerFaults string
 }
 
 // queueData is one KEDA lag trigger.
@@ -43,7 +46,7 @@ type queueData struct {
 // newAppData checks the deploy section against the rest of the config and
 // resolves the image, routes and queues. Problems are WEFT1706.
 func newAppData(dir string, s serviceSpec, md meshData) (appData, error) {
-	d := appData{meshData: md, Deploy: *s.Deploy, Broker: "nats", Stream: s.NATS.Stream, Brokers: strings.Join(s.Kafka.Brokers, ",")}
+	d := appData{meshData: md, Deploy: *s.Deploy, Broker: "nats", Stream: s.NATS.Stream, Brokers: strings.Join(s.Kafka.Brokers, ","), ServerFaults: serverFaults()}
 	if err := d.Deploy.Validate(); err != nil {
 		return d, fmt.Errorf("deploy config (WEFT1706): %w", err)
 	}

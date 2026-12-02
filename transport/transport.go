@@ -12,6 +12,7 @@ type Kind string
 const (
 	KindHTTP Kind = "http"
 	KindGRPC Kind = "grpc"
+	KindMCP  Kind = "mcp" // a Model Context Protocol tool call (weft/mcp)
 )
 
 // Header is the common subset of http.Header and gRPC metadata.

@@ -45,6 +45,8 @@ spec:
               containerPort: 8080
             - name: grpc
               containerPort: 9090
+            - name: mcp
+              containerPort: 9092
             - name: admin
               containerPort: 9091
           env:

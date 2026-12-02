@@ -17,6 +17,9 @@ import (
 	"github.com/ritwikmitra/go-weft/admin"
 	"github.com/ritwikmitra/go-weft/config"
 	"github.com/ritwikmitra/go-weft/health"
+{{- if .With.MCP}}
+	weftmcp "github.com/ritwikmitra/go-weft/mcp"
+{{- end}}
 	"github.com/ritwikmitra/go-weft/middleware"
 	"github.com/ritwikmitra/go-weft/resilience"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
@@ -85,6 +88,13 @@ func run(cfg conf.Config) error {
 
 	grpcSrv := wgrpc.NewServer(cfg.Transport.GRPC, wgrpc.Middleware(mw...), wgrpc.Logger(logger))
 	{{.GoPkg}}v1.Register{{.Service}}ServiceServer(grpcSrv, svc)
+{{- if .With.MCP}}
+
+	// Methods marked mcp: true in the proto, served to AI agents through
+	// the same middleware.
+	mcpSrv := weftmcp.NewServer(cfg.MCP, {{.GoPkg}}v1.{{.Service}}ServiceMCPTools(svc),
+		weftmcp.Name(cfg.App.Name, cfg.App.Version), weftmcp.Middleware(mw...), weftmcp.Logger(logger))
+{{- end}}
 {{if or .With.Postgres .With.PubSub .With.Redis}}
 	// Servers stop in reverse order: the transports first, then the
 	// infrastructure they use, then telemetry, which flushes everything
@@ -93,7 +103,7 @@ func run(cfg conf.Config) error {
 	app := weft.New(cfg.App,
 		weft.Logger(logger),
 		weft.Health(checker),
-		weft.Servers(append(servers, grpcSrv, httpSrv)...),
+		weft.Servers(append(servers, grpcSrv, httpSrv{{if .With.MCP}}, mcpSrv{{end}})...),
 	)
 {{- else}}
 	checker := health.New()
@@ -102,7 +112,7 @@ func run(cfg conf.Config) error {
 		weft.Health(checker),
 		// Servers stop in reverse order, so telemetry stops last and flushes
 		// everything the other servers recorded while draining.
-		weft.Servers(tel, admin.NewServer(cfg.Admin, checker, logger), grpcSrv, httpSrv),
+		weft.Servers(tel, admin.NewServer(cfg.Admin, checker, logger), grpcSrv, httpSrv{{if .With.MCP}}, mcpSrv{{end}}),
 	)
 {{- end}}
 	return app.Run(ctx)

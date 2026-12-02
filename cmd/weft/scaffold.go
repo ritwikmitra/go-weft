@@ -52,8 +52,8 @@ func render(target string, d serviceData) ([]string, error) {
 			rel = filepath.Join("cmd", d.Name, strings.TrimPrefix(rel, "cmd/main/"))
 		case rel == "gitignore":
 			rel = ".gitignore"
-		case rel == "ko.yaml", strings.HasPrefix(rel, "github/"):
-			rel = "." + rel
+		case rel == "ko.yaml", rel == "mcp.json", strings.HasPrefix(rel, "github/"), strings.HasPrefix(rel, "claude/"):
+			rel = "." + rel // dot files and directories
 		}
 		src, err := templates.ReadFile(p)
 		if err != nil {

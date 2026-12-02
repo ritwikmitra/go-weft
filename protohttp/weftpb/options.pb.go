@@ -52,7 +52,11 @@ type Policy struct {
 	// RESOURCE_EXHAUSTED. 0 means no limit.
 	MaxConcurrency uint32 `protobuf:"varint,5,opt,name=max_concurrency,json=maxConcurrency,proto3" json:"max_concurrency,omitempty"`
 	// Critical methods are never load-shed.
-	Critical      *bool `protobuf:"varint,6,opt,name=critical,proto3,oneof" json:"critical,omitempty"`
+	Critical *bool `protobuf:"varint,6,opt,name=critical,proto3,oneof" json:"critical,omitempty"`
+	// Expose the method to AI agents as a Model Context Protocol tool
+	// (weft/mcp), described by the method's comment. Calls run through the
+	// same middleware as HTTP and gRPC.
+	Mcp           *bool `protobuf:"varint,7,opt,name=mcp,proto3,oneof" json:"mcp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -129,6 +133,13 @@ func (x *Policy) GetCritical() bool {
 	return false
 }
 
+func (x *Policy) GetMcp() bool {
+	if x != nil && x.Mcp != nil {
+		return *x.Mcp
+	}
+	return false
+}
+
 var file_weft_v1_options_proto_extTypes = []protoimpl.ExtensionInfo{
 	{
 		ExtendedType:  (*descriptorpb.MethodOptions)(nil),
@@ -168,7 +179,7 @@ var File_weft_v1_options_proto protoreflect.FileDescriptor
 
 const file_weft_v1_options_proto_rawDesc = "" +
 	"\n" +
-	"\x15weft/v1/options.proto\x12\aweft.v1\x1a google/protobuf/descriptor.proto\"\xe2\x01\n" +
+	"\x15weft/v1/options.proto\x12\aweft.v1\x1a google/protobuf/descriptor.proto\"\x81\x02\n" +
 	"\x06Policy\x12\x18\n" +
 	"\atimeout\x18\x01 \x01(\tR\atimeout\x12#\n" +
 	"\n" +
@@ -178,9 +189,11 @@ const file_weft_v1_options_proto_rawDesc = "" +
 	"rate_limit\x18\x03 \x01(\x01R\trateLimit\x12\x14\n" +
 	"\x05burst\x18\x04 \x01(\rR\x05burst\x12'\n" +
 	"\x0fmax_concurrency\x18\x05 \x01(\rR\x0emaxConcurrency\x12\x1f\n" +
-	"\bcritical\x18\x06 \x01(\bH\x01R\bcritical\x88\x01\x01B\r\n" +
+	"\bcritical\x18\x06 \x01(\bH\x01R\bcritical\x88\x01\x01\x12\x15\n" +
+	"\x03mcp\x18\a \x01(\bH\x02R\x03mcp\x88\x01\x01B\r\n" +
 	"\v_idempotentB\v\n" +
-	"\t_critical:I\n" +
+	"\t_criticalB\x06\n" +
+	"\x04_mcp:I\n" +
 	"\x06method\x12\x1e.google.protobuf.MethodOptions\x18\x81\x90\x03 \x01(\v2\x0f.weft.v1.PolicyR\x06method:L\n" +
 	"\aservice\x12\x1f.google.protobuf.ServiceOptions\x18\x82\x90\x03 \x01(\v2\x0f.weft.v1.PolicyR\aserviceB8Z6github.com/ritwikmitra/go-weft/protohttp/weftpb;weftpbb\x06proto3"
 

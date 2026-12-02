@@ -14,8 +14,8 @@ cd "$(dirname "$0")/.."
 version=${1:?usage: scripts/release.sh vX.Y.Z}
 [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad version $version" >&2; exit 1; }
 root=github.com/ritwikmitra/go-weft
-dependents=(protohttp transport/grpc otel pubsub/nats pubsub/kafka data/postgres cache/otter cache/redis cache/natskv cmd/weft)
-submodules=(protohttp transport/grpc otel pubsub/nats pubsub/kafka data/postgres cache/otter cache/redis cache/natskv cmd/protoc-gen-weft-http cmd/weft)
+dependents=(protohttp transport/grpc otel pubsub/nats pubsub/kafka data/postgres cache/otter cache/redis cache/natskv mcp cmd/weft)
+submodules=(protohttp transport/grpc otel pubsub/nats pubsub/kafka data/postgres cache/otter cache/redis cache/natskv mcp cmd/protoc-gen-weft-http cmd/weft)
 
 [ -z "$(git status --porcelain)" ] || { echo "working tree not clean" >&2; exit 1; }
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || { echo "not on main" >&2; exit 1; }

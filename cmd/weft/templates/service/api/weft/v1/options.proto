@@ -37,6 +37,10 @@ message Policy {
   uint32 max_concurrency = 5;
   // Critical methods are never load-shed.
   optional bool critical = 6;
+  // Expose the method to AI agents as a Model Context Protocol tool
+  // (weft/mcp), described by the method's comment. Calls run through the
+  // same middleware as HTTP and gRPC.
+  optional bool mcp = 7;
 }
 
 extend google.protobuf.MethodOptions {

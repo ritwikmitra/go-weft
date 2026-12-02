@@ -27,3 +27,9 @@ spec:
       targetPort: {{.GRPCPort}}
       appProtocol: grpc
 {{- end}}
+{{- if .MCPPort}}
+    - name: mcp
+      port: {{.MCPPort}}
+      targetPort: {{.MCPPort}}
+      appProtocol: http
+{{- end}}

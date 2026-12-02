@@ -14,7 +14,9 @@ service GreeterService {
     option (google.api.http) = {get: "/v1/hello/{name}"};
     // Resilience policy: see api/weft/v1/options.proto. GET routes are
     // idempotent (retried by clients) unless declared otherwise.
-    option (weft.v1.method) = {timeout: "500ms"};
+    // mcp: true also serves the method to AI agents as an MCP tool,
+    // described by the comment above the rpc.
+    option (weft.v1.method) = {timeout: "500ms", mcp: true};
   }
 }
 

@@ -124,10 +124,10 @@ const file_greeter_v1_greeter_proto_rawDesc = "" +
 	"\x0fSayHelloRequest\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\",\n" +
 	"\x10SayHelloResponse\x12\x18\n" +
-	"\amessage\x18\x01 \x01(\tR\amessage2|\n" +
-	"\x0eGreeterService\x12j\n" +
-	"\bSayHello\x12\x1b.greeter.v1.SayHelloRequest\x1a\x1c.greeter.v1.SayHelloResponse\"#\x8a\x80\x19\a\n" +
-	"\x05500ms\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/hello/{name}BJZHgithub.com/ritwikmitra/go-weft/examples/greeter/gen/greeter/v1;greeterv1b\x06proto3"
+	"\amessage\x18\x01 \x01(\tR\amessage2~\n" +
+	"\x0eGreeterService\x12l\n" +
+	"\bSayHello\x12\x1b.greeter.v1.SayHelloRequest\x1a\x1c.greeter.v1.SayHelloResponse\"%\x8a\x80\x19\t\n" +
+	"\x05500ms8\x01\x82\xd3\xe4\x93\x02\x12\x12\x10/v1/hello/{name}BJZHgithub.com/ritwikmitra/go-weft/examples/greeter/gen/greeter/v1;greeterv1b\x06proto3"
 
 var (
 	file_greeter_v1_greeter_proto_rawDescOnce sync.Once

@@ -13,6 +13,7 @@ use (
 	./data/postgres
 	./examples/greeter
 	./examples/hello
+	./mcp
 	./otel
 	./protohttp
 	./pubsub/kafka

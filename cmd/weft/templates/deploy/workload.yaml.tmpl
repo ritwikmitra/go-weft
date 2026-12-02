@@ -92,6 +92,10 @@ spec:
             - name: grpc
               containerPort: {{.GRPCPort}}
 {{- end}}
+{{- if .MCPPort}}
+            - name: mcp
+              containerPort: {{.MCPPort}}
+{{- end}}
             - name: admin
               containerPort: {{.AdminPort}}
 {{- if .SetDrain}}

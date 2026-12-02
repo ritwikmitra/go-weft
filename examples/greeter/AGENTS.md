@@ -20,7 +20,16 @@ A weft service. These notes are for people and AI agents working in this repo.
 | `deploy/gen/` | **never** | Kubernetes manifests from `weft gen`: `mesh/` (from `mesh:`), `app/` (from `deploy:`: Deployment or canary Rollout, autoscaler, PDB, config). |
 | `deploy/release/` | no | Written by `weft deploy release` in CI: `deploy/gen` pinned to the built image. Argo CD syncs it. |
 | `.ko.yaml`, `.github/workflows/weft.yml` | rarely | Image build (ko, distroless) and CI. |
+| `CLAUDE.md`, `.mcp.json`, `.claude/skills/` | rarely | Agent context: AGENTS.md, the weft MCP server, the change workflow. |
 | `tools/go.mod`, `tools/buf.mod` | rarely | Code-generation tool versions (protoc plugins; buf). |
+
+## Agent tools
+
+`weft mcp` (registered in `.mcp.json`) serves the commands below as MCP tools,
+plus `traces`, `trace`, `logs` and `slo_status`, which read the running
+service's telemetry. Every call is appended to an audit log
+(`~/.config/weft/audit.jsonl` or the OS equivalent). There is no apply
+tool: `deploy_plan` returns a diff and digest for a person to approve.
 
 ## Commands
 
@@ -31,7 +40,7 @@ weft explain WEFT1301    # what an error code means and how to fix it
 weft config defaults     # every config key, its default and env var
 go run ./cmd/greeter   # HTTP :8080, gRPC :9090, admin :9091
 weft dev run             # same, with traces, metrics and logs in Grafana (localhost:3000)
-weft dev up              # start Grafana and the local postgres, nats, redis containers
+weft dev up              # start Grafana and the local postgres, nats, redis, mcp containers
 weft dev down            # remove the local telemetry stack and infrastructure
 ```
 
@@ -106,6 +115,14 @@ otter in process (L1), Redis shared (L2), the source behind them. Policies
 for a missing key so it is cached as a tombstone. After a write, call
 `Invalidate(ctx, key)`; it reaches every replica. Bump `caches.<name>.version`
 after changing the cached type.
+
+## MCP tools
+
+Methods with `mcp: true` in their `weft.v1.method` option are served to AI
+agents as MCP tools on `mcp.addr` (`:9092`, streamable HTTP at `/mcp`). The
+method's comment becomes the tool description and its request message the
+input schema, so write both for a reader who has never seen the code. Calls
+run through the same middleware as HTTP and gRPC.
 
 ## Mesh
 

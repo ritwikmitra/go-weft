@@ -59,7 +59,7 @@ func main() {
 	}
 	root.PersistentFlags().BoolVar(&g.json, "json", false, "write machine-readable JSON to stdout")
 	root.PersistentFlags().StringVarP(&g.dir, "dir", "C", "", "run as if started in this directory")
-	root.AddCommand(newCmd(g), genCmd(g), checkCmd(g), explainCmd(g), configCmd(g), devCmd(g), platformCmd(g), deployCmd(g), pgoCmd(g), &cobra.Command{
+	root.AddCommand(newCmd(g), genCmd(g), checkCmd(g), explainCmd(g), configCmd(g), devCmd(g), platformCmd(g), deployCmd(g), pgoCmd(g), mcpCmd(g), &cobra.Command{
 		Use:   "version",
 		Short: "Print the CLI version",
 		RunE: func(*cobra.Command, []string) error {

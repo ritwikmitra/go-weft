@@ -16,7 +16,16 @@ A weft service. These notes are for people and AI agents working in this repo.
 | `deploy/gen/` | **never** | Kubernetes manifests from `weft gen`: `mesh/` (from `mesh:`), `app/` (from `deploy:`: Deployment or canary Rollout, autoscaler, PDB, config). |
 | `deploy/release/` | no | Written by `weft deploy release` in CI: `deploy/gen` pinned to the built image. Argo CD syncs it. |
 | `.ko.yaml`, `.github/workflows/weft.yml` | rarely | Image build (ko, distroless) and CI. |
+| `CLAUDE.md`, `.mcp.json`, `.claude/skills/` | rarely | Agent context: AGENTS.md, the weft MCP server, the change workflow. |
 | `tools/go.mod`, `tools/buf.mod` | rarely | Code-generation tool versions (protoc plugins; buf). |
+
+## Agent tools
+
+`weft mcp` (registered in `.mcp.json`) serves the commands below as MCP tools,
+plus `traces`, `trace`, `logs` and `slo_status`, which read the running
+service's telemetry. Every call is appended to an audit log
+(`~/.config/weft/audit.jsonl` or the OS equivalent). There is no apply
+tool: `deploy_plan` returns a diff and digest for a person to approve.
 
 ## Commands
 

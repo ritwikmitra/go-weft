@@ -50,6 +50,9 @@ spec:
 {{- if .Data.GRPCPort}}
               - "{{.Data.GRPCPort}}"
 {{- end}}
+{{- if .Data.MCPPort}}
+              - "{{.Data.MCPPort}}"
+{{- end}}
 {{- else}}
   # No callers are allowed (mesh.callers is empty), so this denies everything.
 {{- end}}

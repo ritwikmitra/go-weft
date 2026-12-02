@@ -24,12 +24,14 @@ type policy struct {
 	burst          uint32
 	maxConcurrency uint32
 	critical       bool
+	mcp            bool // exposed as an MCP tool; not part of resilience.Policy
 }
 
 // servicePolicies is a service and the resolved policy of each method,
 // keyed by operation name, in declaration order.
 type servicePolicies struct {
 	s        *protogen.Service
+	methods  []*protogen.Method
 	ops      []string
 	policies []policy
 }
@@ -70,7 +72,7 @@ func generatePolicies(p *protogen.Plugin, f *protogen.File) error {
 		g.P("}")
 		g.P()
 	}
-	return nil
+	return generateMCP(p, f, svcs)
 }
 
 // resolveService resolves the policy of every method of s from the
@@ -90,6 +92,7 @@ func (r *optionReader) resolveService(s *protogen.Service) (servicePolicies, err
 		if err != nil {
 			return sp, fmt.Errorf("%s: weft.v1 option: %w", m.Desc.FullName(), err)
 		}
+		sp.methods = append(sp.methods, m)
 		sp.ops = append(sp.ops, operation(s, m))
 		sp.policies = append(sp.policies, pol)
 	}
@@ -129,6 +132,9 @@ func resolve(def, own *rawPolicy, get bool) (policy, error) {
 		}
 		if src.critical != nil {
 			out.critical = *src.critical
+		}
+		if src.mcp != nil {
+			out.mcp = *src.mcp
 		}
 	}
 	return out, nil

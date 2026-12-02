@@ -23,6 +23,7 @@ spec:
             ports:
               - "8080"
               - "9090"
+              - "9092"
 ---
 # Enforced by the waypoint for requests to the greeter Service (mesh.callers).
 apiVersion: security.istio.io/v1

@@ -92,7 +92,7 @@ spec:
         prometheus:
           address: {{.Deploy.Rollout.Prometheus}}
           query: |
-            1 - sum(rate({__name__=~"http_server_request_duration_seconds_count|rpc_server_call_duration_seconds_count", job=~"(.*/)?{{.Name}}", error_type=~"UNKNOWN|DEADLINE_EXCEEDED|INTERNAL|UNAVAILABLE|DATA_LOSS"}[1m]) or vector(0))
+            1 - sum(rate({__name__=~"http_server_request_duration_seconds_count|rpc_server_call_duration_seconds_count", job=~"(.*/)?{{.Name}}", error_type=~"{{.ServerFaults}}"}[1m]) or vector(0))
               / sum(rate({__name__=~"http_server_request_duration_seconds_count|rpc_server_call_duration_seconds_count", job=~"(.*/)?{{.Name}}"}[1m]))
     - name: latency-p99
       interval: 30s

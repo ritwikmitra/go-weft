@@ -37,6 +37,9 @@ type serviceSpec struct {
 	Admin struct {
 		Addr string `yaml:"addr"`
 	} `yaml:"admin"`
+	MCP struct {
+		Addr string `yaml:"addr"`
+	} `yaml:"mcp"`
 	Mesh   *mesh.Config   `yaml:"mesh"`
 	Deploy *deploy.Config `yaml:"deploy"`
 	PubSub *struct {

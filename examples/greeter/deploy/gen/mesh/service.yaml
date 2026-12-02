@@ -21,3 +21,7 @@ spec:
       port: 9090
       targetPort: 9090
       appProtocol: grpc
+    - name: mcp
+      port: 9092
+      targetPort: 9092
+      appProtocol: http

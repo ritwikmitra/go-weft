@@ -24,6 +24,7 @@ type rawPolicy struct {
 	burst          uint32
 	maxConcurrency uint32
 	critical       *bool
+	mcp            *bool
 }
 
 // optionReader extracts weft.v1 options from method and service options.
@@ -121,6 +122,9 @@ func toRawPolicy(pm protoreflect.Message) *rawPolicy {
 	}
 	if v, ok := get("critical"); ok {
 		rp.critical = proto.Bool(v.Bool())
+	}
+	if v, ok := get("mcp"); ok {
+		rp.mcp = proto.Bool(v.Bool())
 	}
 	return &rp
 }

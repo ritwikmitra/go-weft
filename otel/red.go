@@ -59,7 +59,11 @@ func (rq request) attrs() []attribute.KeyValue {
 		}
 		kv = append(kv, semconv.HTTPResponseStatusCode(rq.code.HTTPStatus()))
 	} else {
-		kv = append(kv, semconv.RPCSystemNameGRPC,
+		system := semconv.RPCSystemNameGRPC
+		if rq.kind != transport.KindGRPC {
+			system = semconv.RPCSystemNameKey.String(string(rq.kind)) // e.g. "mcp" for tool calls
+		}
+		kv = append(kv, system,
 			semconv.RPCMethod(strings.TrimPrefix(rq.op, "/")),
 			semconv.RPCResponseStatusCode(rq.code.String()))
 	}

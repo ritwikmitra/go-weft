@@ -1,0 +1,71 @@
+package mcp_test
+
+import (
+	"context"
+	"net"
+	"strings"
+	"testing"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
+
+	"github.com/ritwikmitra/go-weft"
+	"github.com/ritwikmitra/go-weft/mcp"
+	"github.com/ritwikmitra/go-weft/transport"
+)
+
+// greet answers {"name": n} with "Hello, n!" and fails without a name.
+func greet(_ context.Context, in *structpb.Struct) (*wrapperspb.StringValue, error) {
+	name := in.GetFields()["name"].GetStringValue()
+	if name == "" {
+		return nil, weft.NewError(weft.CodeInvalidArgument, "NAME_REQUIRED", "name is required")
+	}
+	return wrapperspb.String("Hello, " + name + "!"), nil
+}
+
+func TestToolCallThroughMiddleware(t *testing.T) {
+	var kinds []transport.Kind
+	seen := func(next weft.Handler) weft.Handler {
+		return func(ctx context.Context, req any) (any, error) {
+			tr, _ := transport.FromServerContext(ctx)
+			kinds = append(kinds, tr.Kind())
+			return next(ctx, req)
+		}
+	}
+	tool := mcp.Tool{Name: "greet", Description: "Greets.", Operation: "/test.Greeter/Greet", InputSchema: `{"type":"object","properties":{"name":{"type":"string"}}}`,
+		New: func() proto.Message { return new(structpb.Struct) }, Handler: weft.Handler(func(ctx context.Context, req any) (any, error) {
+			return greet(ctx, req.(*structpb.Struct))
+		})}
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := mcp.NewServer(mcp.Config{}, []mcp.Tool{tool}, mcp.Middleware(seen), mcp.Listener(lis), mcp.Name("test", "v1"))
+	go func() { _ = srv.Start(context.Background()) }()
+	defer func() { _ = srv.Stop(context.Background()) }()
+
+	ctx := context.Background()
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "t"}, nil).Connect(ctx, &sdk.StreamableClientTransport{Endpoint: "http://" + lis.Addr().String() + "/mcp"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cs.Close() }()
+	call := func(args any) (*sdk.CallToolResult, string) {
+		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "greet", Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res, res.Content[0].(*sdk.TextContent).Text
+	}
+	if res, text := call(map[string]any{"name": "Ada"}); res.IsError || text != `"Hello, Ada!"` || res.StructuredContent != nil {
+		t.Fatalf("%v %s", res.IsError, text)
+	}
+	if res, text := call(map[string]any{}); !res.IsError || !strings.Contains(text, `"reason":"NAME_REQUIRED"`) {
+		t.Fatalf("%v %s", res.IsError, text)
+	}
+	if len(kinds) != 2 || kinds[0] != transport.KindMCP {
+		t.Fatalf("middleware saw %v", kinds)
+	}
+}

@@ -13,10 +13,11 @@ type features struct {
 	NATS     bool // pubsub on NATS JetStream
 	Kafka    bool // pubsub on Kafka
 	Redis    bool // cache with otter (L1) and Redis (L2)
+	MCP      bool // RPCs marked mcp: true served as MCP tools (weft/mcp)
 }
 
 // featureNames lists the values --with accepts.
-var featureNames = []string{"postgres", "nats", "kafka", "redis"}
+var featureNames = []string{"postgres", "nats", "kafka", "redis", "mcp"}
 
 // parseFeatures reads the --with values. NATS and Kafka exclude each
 // other: a service has one broker.
@@ -32,6 +33,8 @@ func parseFeatures(names []string) (features, error) {
 			f.Kafka = true
 		case "redis":
 			f.Redis = true
+		case "mcp":
+			f.MCP = true
 		default:
 			return f, fmt.Errorf("--with %q: unknown feature; choose from %s", n, strings.Join(featureNames, ", "))
 		}
@@ -63,6 +66,9 @@ func (f features) Modules() []string {
 	if f.Redis {
 		mods = append(mods, "cache/otter", "cache/redis")
 	}
+	if f.MCP {
+		mods = append(mods, "mcp")
+	}
 	slices.Sort(mods)
 	return mods
 }
@@ -70,7 +76,7 @@ func (f features) Modules() []string {
 // Names returns the chosen features as --with spells them.
 func (f features) Names() []string {
 	var out []string
-	for i, on := range []bool{f.Postgres, f.NATS, f.Kafka, f.Redis} {
+	for i, on := range []bool{f.Postgres, f.NATS, f.Kafka, f.Redis, f.MCP} {
 		if on {
 			out = append(out, featureNames[i])
 		}

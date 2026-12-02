@@ -22,6 +22,7 @@ const (
 type meshData struct {
 	Name, Namespace    string
 	HTTPPort, GRPCPort int // 0 when the service does not listen on it
+	MCPPort            int // weft/mcp endpoint; 0 without one
 	Waypoint           bool
 	Canary             bool     // routes split traffic between -stable and -canary Services
 	Callers            []string // principals of mesh.callers
@@ -49,6 +50,9 @@ func newMeshData(s serviceSpec) (meshData, error) {
 	}
 	if d.GRPCPort, err = port(s.Transport.GRPC.Addr); err != nil {
 		return d, fmt.Errorf("transport.grpc.addr (WEFT1704): %w", err)
+	}
+	if d.MCPPort, err = port(s.MCP.Addr); err != nil {
+		return d, fmt.Errorf("mcp.addr (WEFT1704): %w", err)
 	}
 	if len(d.Hosts) > 0 && d.HTTPPort == 0 {
 		return d, fmt.Errorf("mesh.gateway.hosts (WEFT1704): the service has no HTTP port to expose (transport.http.addr is empty)")

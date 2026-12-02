@@ -17,6 +17,7 @@ import (
 	"github.com/ritwikmitra/go-weft/admin"
 	"github.com/ritwikmitra/go-weft/config"
 	"github.com/ritwikmitra/go-weft/health"
+	weftmcp "github.com/ritwikmitra/go-weft/mcp"
 	"github.com/ritwikmitra/go-weft/middleware"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
 	"github.com/ritwikmitra/go-weft/resilience"
@@ -80,6 +81,11 @@ func run(cfg conf.Config) error {
 	grpcSrv := wgrpc.NewServer(cfg.Transport.GRPC, wgrpc.Middleware(mw...), wgrpc.Logger(logger))
 	greeterv1.RegisterGreeterServiceServer(grpcSrv, svc)
 
+	// Methods marked mcp: true in the proto, served to AI agents through
+	// the same middleware.
+	mcpSrv := weftmcp.NewServer(cfg.MCP, greeterv1.GreeterServiceMCPTools(svc),
+		weftmcp.Name(cfg.App.Name, cfg.App.Version), weftmcp.Middleware(mw...), weftmcp.Logger(logger))
+
 	// Servers stop in reverse order: the transports first, then the
 	// infrastructure they use, then telemetry, which flushes everything
 	// recorded while draining.
@@ -87,7 +93,7 @@ func run(cfg conf.Config) error {
 	app := weft.New(cfg.App,
 		weft.Logger(logger),
 		weft.Health(checker),
-		weft.Servers(append(servers, grpcSrv, httpSrv)...),
+		weft.Servers(append(servers, grpcSrv, httpSrv, mcpSrv)...),
 	)
 	return app.Run(ctx)
 }

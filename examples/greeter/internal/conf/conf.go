@@ -11,6 +11,7 @@ import (
 	"github.com/ritwikmitra/go-weft/data/postgres"
 	"github.com/ritwikmitra/go-weft/deploy"
 	"github.com/ritwikmitra/go-weft/load"
+	weftmcp "github.com/ritwikmitra/go-weft/mcp"
 	"github.com/ritwikmitra/go-weft/mesh"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
 	"github.com/ritwikmitra/go-weft/outbox"
@@ -40,6 +41,7 @@ type Config struct {
 	// Caches holds each cache's policy by name; an entry only lists what
 	// it changes from the cache.Config defaults.
 	Caches config.Map[cache.Config] `yaml:"caches" doc:"Cache policies by name, e.g. {greetings: {ttl: 1m}}; omitted fields take cache.Config defaults."`
+	MCP    weftmcp.Config           `yaml:"mcp"`
 	// Mesh is read by `weft gen`, which writes the Kubernetes and Istio
 	// resources in deploy/gen/mesh/; the service does not use it at run time.
 	Mesh mesh.Config `yaml:"mesh"`
