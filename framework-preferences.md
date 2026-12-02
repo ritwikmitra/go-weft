@@ -1,0 +1,462 @@
+# weft: Stack Preferences for a Go Microservice Framework (v2)
+
+> Draft v2 · 2026-12-02 · Inspired by go-zero, go-kratos and go-zero-looklook
+
+## 0. What changed from v1
+
+| Topic | v1 | v2 |
+|---|---|---|
+| Service discovery | Kubernetes DNS, mesh optional | **A mesh is required and set up by `weft`: Istio ambient by default.** It handles discovery, mTLS, L7 load balancing and ingress. |
+| Messaging | Kafka by default, NATS optional | **NATS JetStream by default.** Kafka (franz-go) is a supported adapter with the same API. |
+| RPC transport | ConnectRPC + Vanguard | **grpc-go for gRPC and `net/http` for REST**, because they perform better. Connect is an adapter. |
+| Library choice | My own judgement | **Checked against usage data** (pkg.go.dev "imported by" counts and latest release dates) and available benchmarks |
+| Core | Mixed dependencies | **Standard library in the core; everything else is an adapter in its own Go module** |
+| Config | Loaded at runtime | **Declared upfront:** every option has a default, a schema, and a command that prints the effective value |
+
+---
+
+## 1. Goals, in priority order
+
+1. **Performance.** Low latency and few allocations on the request path. The framework's own overhead is measured in CI.
+2. **No bloat.** A feature you don't import adds nothing to your binary or your `go.sum`.
+3. **No missing features.** Every adapter exposes the underlying client, so you never lose a feature of the library you chose.
+4. **Small learning curve.** If you know `net/http`, `context` and `log/slog`, you know most of `weft`.
+5. **Defaults declared upfront.** Every option has a documented default. Nothing changes your configuration behind your back.
+6. **Usable by people and AI agents alike.** The spec drives everything, `weft check` verifies everything, errors have stable codes, and `weft mcp` exposes the framework's operations.
+
+---
+
+## 2. How libraries were evaluated
+
+For each feature area I compared the most popular Go libraries on four criteria:
+
+- **Adoption:** the number of modules that import the package, from pkg.go.dev on **2026-12-02**. This counts only public, indexed modules, so treat it as a relative signal.
+- **Maintenance:** the latest version and its release date, from `proxy.golang.org`.
+- **Performance:** published benchmarks where they exist (see Sources). Several are vendor-run and marked as such.
+- **Features you would lose:** what a choice would give up compared with the alternatives.
+
+Rule: **the standard library (or `golang.org/x`) implementation goes in the core. Popular or faster libraries are adapters in their own modules.** Where no standard library option exists, the default is the best performer that is actively maintained, unless something else is much more widely adopted.
+
+Legend: ✅ default · 🔌 adapter (separate module) · ⚠️ caveat
+
+---
+
+## 3. Modular architecture (keeping unused features out)
+
+### 3.1 Module layout
+
+```
+github.com/<org>/weft                      ← CORE: depends only on the standard library and golang.org/x/{sync,time}
+github.com/<org>/weft/transport/grpc       ← grpc-go
+github.com/<org>/weft/transport/connect    ← connect-go + vanguard (adapter)
+github.com/<org>/weft/otel                 ← OpenTelemetry SDK + exporters
+github.com/<org>/weft/pubsub/nats          ← nats.go (default broker)
+github.com/<org>/weft/pubsub/kafka         ← franz-go
+github.com/<org>/weft/data/postgres        ← pgx v5
+github.com/<org>/weft/data/mysql           ← database/sql + go-sql-driver
+github.com/<org>/weft/cache/otter          ← L1 in-process (otter v2)
+github.com/<org>/weft/cache/redis          ← L2 + lease + invalidation (go-redis v9; Redis or Valkey)
+github.com/<org>/weft/cache/rueidis        ← L2 with server-assisted client-side caching
+github.com/<org>/weft/cache/natskv         ← L2 on NATS KV (no Redis needed)
+github.com/<org>/weft/cache/bloom          ← cache-penetration filter (bits-and-blooms)
+github.com/<org>/weft/codec/sonic          ← sonic JSON
+github.com/<org>/weft/codec/vtproto        ← vtprotobuf
+github.com/<org>/weft/jobs/river | asynq | temporal
+github.com/<org>/weft/authz/casbin | openfga | opa
+github.com/<org>/weft/log/zap | zerolog    ← slog handlers
+github.com/<org>/weft/cmd/weft               ← CLI + MCP server (never linked into services)
+```
+
+### 3.2 Rules that keep binaries small
+
+1. **One Go module per heavy dependency.** You download and link only what you import. The core `go.mod` contains only the standard library plus `golang.org/x/sync` and `golang.org/x/time`.
+2. **No `init()` registration and no blank imports.** Features are wired with explicit options (`weft.WithPubSub(nats.New(cfg))`), so the linker can drop everything you don't use.
+3. **No `reflect.Method`/`MethodByName` and no `text/template` at runtime in the core.** Both prevent the linker from removing unused methods.
+4. **Code is generated only for what the spec declares.** No Kafka in `service.yaml` means no Kafka code in `gen/`.
+5. **Bloat is measured.** CI tracks binary size and `go.sum` length for a reference "hello" service and fails if a budget is exceeded.
+
+### 3.3 Not losing features
+
+Every adapter implements a small `weft` interface **and** exposes the native client:
+
+```go
+type Unwrapper[T any] interface { Unwrap() T }
+
+js := nats.From(app).Unwrap()      // *jetstream.JetStream: KV, object store, ordered consumers…
+kc := kafka.From(app).Unwrap()     // *kgo.Client: transactions, manual partition assignment…
+```
+
+The `weft` interface covers the common 80% (and gets telemetry, resilience and config for free). For the rest, use the native client directly.
+
+---
+
+## 4. Stack choices
+
+### 4.1 Language and runtime
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Go version | ✅ Latest two stable releases (currently **1.27.x and 1.26.x**) | Go 1.25+ sets `GOMAXPROCS` from the container's CPU limit, so `automaxprocs` isn't needed |
+| `GOMEMLIMIT` | ✅ Set automatically by `weft` from the cgroup memory limit (default 90%) | Fewer GC-driven out-of-memory kills |
+| PGO | ✅ `weft pgo pull` fetches production CPU profiles from Pyroscope into `default.pgo` | Usually a 2–14% CPU gain for no code change |
+
+### 4.2 Contract and code generation
+
+| Concern | Choice | Adoption (importers) / latest | Why |
+|---|---|---|---|
+| IDL | ✅ Protobuf (`google.golang.org/protobuf`) | 23,079 · v1.36.12 | Standard |
+| Toolchain | ✅ `buf` (lint, breaking-change checks, generation) | n/a | Replaces raw protoc; breaking-change checks in CI |
+| HTTP mapping | ✅ `google.api.http` annotations | n/a | Familiar from Kratos |
+| Request validation | ✅ `protovalidate` (`buf.build/go/protovalidate`) | 410 · v1.4.1 (Nov 2026) | Successor to PGV (1,562, maintenance mode). ⚠️ It evaluates CEL at runtime; benchmark the hot paths, and `weft` caches compiled rules |
+| Fast proto codec | 🔌 `vtprotobuf` | 22 · v0.6.0 (**Jan 2024**) | 2–3x faster marshalling, but ⚠️ inactive since 2024. Kept as an optional codec only |
+| `weft` options | ✅ `weft.method` / `weft.service` (timeout, idempotent, auth, SLO, cache, MCP exposure) | n/a | Behaviour declared next to the method |
+| Generators | ✅ `protoc-gen-weft-{grpc,http,client,errors,mcp,docs}` written with `protogen` | n/a | The HTTP plugin follows the Kratos approach: generated `net/http` handlers, no proxy hop |
+| OpenAPI | ✅ Generated by `protoc-gen-weft-docs` | n/a | For consumers outside the proto ecosystem |
+
+### 4.3 Transport
+
+| Concern | Choice | Adoption / latest | Why |
+|---|---|---|---|
+| gRPC | ✅ **grpc-go** | **87,092** · v1.85.0 | The most used option and the fastest in Go benchmarks (about 20k vs 16k RPS for Connect in one comparison). Its custom HTTP/2 transport beats `net/http`'s, and it supports xDS, keepalive tuning, buffer pools and health checks |
+| HTTP/REST | ✅ **`net/http` + `http.ServeMux`** (standard library, with method and path patterns since Go 1.22) | std | Zero dependencies. Handlers are generated, so a third-party router adds nothing |
+| Router adapters | 🔌 chi (17,260) | v5.5.0 | Only needed for hand-written routes. Any `net/http` middleware works as-is |
+| Connect / gRPC-Web | 🔌 connect-go (2,224) + vanguard (50 ⚠️ young) | v1.21.1 / v0.5.0 | Browser clients and a single-port option. Slower than grpc-go |
+| Not used | gin (80,811), echo, fiber/fasthttp, Hertz, Kitex | n/a | gin and echo add nothing over generated `net/http` handlers. fiber and Hertz aren't `net/http`-compatible, which would split the middleware ecosystem. Kitex is fast but Thrift-first and brings its own world |
+| Ports | ✅ `:8080` HTTP, `:9090` gRPC, `:9091` admin (metrics, pprof, health) | n/a | Splitting ports avoids `cmux`, and grpc-go's `ServeHTTP` path is slower |
+| Middleware | ✅ One `weft.Middleware` signature, adapted to grpc-go interceptors and `http.Handler` | n/a | Write it once, use it on both transports. No allocations in the chain |
+
+### 4.4 Application core (standard library only)
+
+| Concern | Core (std) | Adapters | Notes |
+|---|---|---|---|
+| Lifecycle | ✅ `weft.App`: `errgroup`, ordered start and stop, `SIGTERM`, a drain timed to the `preStop` hook | n/a | Borrowed from Kratos |
+| Dependency injection | ✅ Explicit constructors; `weft gen` writes `gen/wire.go` | ✗ fx (3,083), wire (2,527, v0.7.0 Aug 2025) not used | No reflection or container, so less to learn |
+| Logging | ✅ **`log/slog`** with a fast JSON handler, trace IDs, a PII allowlist, and typed `LogAttrs` on hot paths | 🔌 zap (46,751), zerolog (18,428) as slog handlers | zerolog and zap benchmark faster, but slog is close when typed attributes are used. Teams that need the last nanoseconds can swap in a handler with no code changes |
+| JSON (non-proto) | ✅ `encoding/json` (moves to `encoding/json/v2` once it's GA ⚠️ still marked experimental in tip docs) | 🔌 sonic (1,632; fastest on amd64/arm64), goccy/go-json (2,636) | Behind a `codec.JSON` interface |
+| Proto JSON | ✅ `protojson` | n/a | Required for correct REST transcoding. ⚠️ Known to be slow; vtprotobuf JSON is a possible later option |
+| Errors | ✅ Reasons as proto enums → `weft.Error`, mapped to HTTP status and `google.rpc.Status`, with a stable `WEFTxxxx` code and `weft explain` | n/a | One error model |
+| Health | ✅ `/livez`, `/readyz`, and the gRPC health protocol | n/a | Wired to the Kubernetes probes |
+
+### 4.5 Configuration (declared upfront, with defaults)
+
+| Concern | Choice | Adoption / latest | Why |
+|---|---|---|---|
+| Loader | ✅ `weft/config` in the core: defaults from struct tags → `service.yaml` → env (`WEFT_…`) → flags | std + YAML | Each layer is shown by `weft config print --effective --source` |
+| YAML parser | ✅ `go.yaml.in/yaml/v3` | 1,658 · v3.0.6 (Oct 2026) | The YAML organisation's maintained continuation of `gopkg.in/yaml.v3` (42,641, **unchanged since 2022**) |
+| Validation | ✅ `go-playground/validator` v10 at startup only | 22,871 · v10.30.6 | Most widely used and familiar; reflection only at boot. Fails fast with `WEFT` codes |
+| Schema | ✅ JSON Schema generated for `service.yaml` and `weft.yaml` | n/a | Editor autocompletion; agents validate before running |
+| Dynamic sources | 🔌 viper (65,655), koanf (1,353), NATS KV | n/a | For teams that need remote or hot-reloaded config |
+| Feature flags | 🔌 OpenFeature (167) + flagd | v1.20.0 | Vendor-neutral |
+
+Every key is listed with its default by `weft config defaults`:
+
+```yaml
+# service.yaml: every value shown here is the default unless you change it
+name: orders
+transport:
+  http: { addr: ":8080", read_timeout: 5s, write_timeout: 10s, max_body: 4MiB }
+  grpc: { addr: ":9090", max_recv_msg: 4MiB, keepalive: 30s }
+resilience:
+  timeout: 1s              # overridable per method in proto
+  retry: { budget: 0.1, max_attempts: 3, only_idempotent: true }
+  breaker: { algorithm: sre, k: 1.5 }
+  shedding: { enabled: true, cpu_threshold: 0.9 }
+telemetry: { exporter: otlp, sample_ratio: 0.1, log_level: info }
+dependencies:              # weft/load guard per dependency (core)
+  fx-api: { timeout: 800ms, max_concurrency: 50, rate: 100/s, breaker: sre }
+caches:                    # only if you import weft/cache
+  users:
+    l1: { driver: otter, max_entries: 10000, ttl: 30s }
+    l2: { driver: redis, ttl: 10m }
+    jitter: 0.1
+    soft_ttl: 8m           # serve stale + refresh in background after this
+    stale_if_error: 30m
+    negative_ttl: 30s
+    lease: 2s
+    early_refresh: xfetch  # xfetch | none
+    invalidate_via: nats   # nats | none
+pubsub: { driver: nats }   # nats | kafka
+mesh: { provider: istio-ambient, waypoint: auto }
+```
+
+### 4.6 Service mesh and discovery (set up by `weft`)
+
+| Concern | Choice | Why |
+|---|---|---|
+| Mesh | ✅ **Istio ambient mode** | Apache-2.0, CNCF graduated, and no sidecars (ztunnel per node). In an independent mTLS benchmark it added **~8% latency, vs 33% for Linkerd and 99% for Cilium**. Stable releases are free |
+| Adapters | 🔌 Linkerd, 🔌 Cilium mesh | Linkerd won Buoyant's own (vendor) gRPC load-balancing benchmark, but ⚠️ since 2.15 stable builds come only through Buoyant Enterprise, free only for organisations under 50 employees. Cilium fits teams already on the Cilium CNI |
+| Discovery | ✅ Kubernetes Services plus the mesh. A client dials `orders.<ns>.svc:9090` | No etcd or Consul; the same code works in `weft dev` through compose DNS |
+| L7 / gRPC load balancing | ✅ `weft` creates a **waypoint** for namespaces whose services use gRPC | ⚠️ ztunnel is L4 only; per-request balancing of long-lived HTTP/2 connections needs a waypoint |
+| Install | ✅ `weft platform install` installs a pinned Istio ambient profile, labels namespaces, and sets up Gateway API CRDs | Works out of the box |
+| Policy from the spec | ✅ Generated `AuthorizationPolicy` (who may call whom, from `dependencies:`), `PeerAuthentication STRICT` | mTLS and least-privilege by default |
+| Division of work | ✅ **The application owns timeouts, retries and circuit breakers** (it knows which methods are idempotent). **The mesh owns mTLS, discovery, load balancing and traffic shifting.** Generated config turns off mesh-level retries | Avoids multiplied retries (app × mesh). ⚠️ Istio retries by default unless told not to |
+| Ingress | ✅ Istio's Gateway API implementation | One less component than a separate Envoy Gateway or nginx |
+
+### 4.7 MLT: metrics, logs, traces (and profiles)
+
+| Concern | Choice | Adoption / latest | Notes |
+|---|---|---|---|
+| Instrumentation | ✅ OpenTelemetry Go (`weft/otel` module) | 13,498 · v1.47.0 | Semantic conventions enforced by lint |
+| Metrics | ✅ OTel metrics (OTLP); RED metrics per method, attached to traces as exemplars | n/a | 🔌 `prometheus/client_golang` (38,448) for Prometheus-only setups |
+| Log bridge | ✅ `otelslog` | 590 · v0.21.0 | Logs correlated with traces |
+| Mesh telemetry | ✅ ztunnel and waypoint metrics, scraped too | n/a | Network-level view to go with the application view |
+| Backend | ✅ OTel Collector → Prometheus/Mimir, Tempo, Loki, Pyroscope; Grafana | n/a | Dashboards and burn-rate alerts generated from SLO annotations |
+| Local | ✅ `grafana/otel-lgtm` in `weft dev` | n/a | One container |
+| Sampling | ✅ Parent-based, 10% head sampling by default; tail sampling in the Collector to keep errors and slow traces | n/a | Keeps telemetry overhead bounded |
+
+### 4.8 Resilience
+
+| Concern | Core (std) | Adapters | Notes |
+|---|---|---|---|
+| Circuit breaker | ✅ SRE adaptive throttle (a port of the go-zero/Kratos `aegis` algorithm; aegis itself is unmaintained, last release 2023) | 🔌 sony/gobreaker v2 (most used breaker: v1 1,080, v2 210) | No half-open state to tune |
+| Load shedding | ✅ BBR-style shedding on CPU and in-flight requests, aware of the cgroup CPU limit; `shed_reason` metric | n/a | Keeps go-zero's protection without the unexplained 503s |
+| Rate limiting | ✅ `golang.org/x/time/rate` (13,253) | 🔌 `redis_rate` (163, ⚠️ last release 2023) for distributed limits | n/a |
+| Retry | ✅ Own implementation: jittered backoff, a retry budget, idempotent methods only | 🔌 cenkalti/backoff v5 | No dependency on the hot path |
+| Full policy set | n/a | 🔌 **failsafe-go** (53 · v0.9.8, active): hedging, bulkheads, adaptive concurrency limits, fallbacks | Use it when you need more than the core provides |
+| Deduplication | ✅ `golang.org/x/sync/singleflight` | n/a | Cache stampede protection |
+| Fault injection | ✅ Istio fault injection (from `weft chaos`) plus Toxiproxy in `weft dev` | n/a | Tests the defaults |
+
+### 4.9 Messaging: NATS by default, Kafka available
+
+One `weft/pubsub` interface (Publish, Subscribe with ack/nak, headers, dedup ID). Both adapters give equal telemetry, retries and dead-letter handling.
+
+| Concern | Choice | Adoption / latest | Why |
+|---|---|---|---|
+| **Default** | ✅ **NATS JetStream** (`nats.go` + `jetstream`) | **5,798** · v1.56.0 (Nov 2026) | A single lightweight binary. Persistence, request-reply, **KV and object store** (usable for config, locks and flags), and `Nats-Msg-Id` deduplication for exactly-once publishing. Much simpler to operate than Kafka |
+| Kafka | 🔌 **franz-go** | 712 · v1.22.4 (Dec 2026) | Benchmarks (mostly from its author) show it fastest; supports the full protocol, transactions and recent KIPs, and is pure Go |
+| Kafka alternatives considered | sarama (2,112; slower), confluent-kafka-go (699; ⚠️ cgo), segmentio/kafka-go (3,810; fewer features) | n/a | Sarama is more widely used, but franz-go wins on performance and features |
+| Testing | ✅ In-memory driver in the core | std | Fast unit tests |
+| Envelope | ✅ CloudEvents headers, proto payloads | n/a | 🔌 `cloudevents/sdk-go` (676) for interop |
+| Outbox | ✅ `weft/outbox`: table → relay → broker, deduplicated by message ID | n/a | No dual writes |
+| Autoscaling | ✅ KEDA with the NATS JetStream or Kafka lag scaler | n/a | Generated from `service.yaml` |
+| Considered, not used | Watermill (647) | n/a | A good abstraction, but an extra layer on the hot path; `weft/pubsub` is thinner |
+
+⚠️ Published NATS vs Kafka benchmarks are mostly vendor-run or anecdotal. `weft bench pubsub` should run both on your own hardware.
+
+### 4.10 Data
+
+| Concern | Choice | Adoption / latest | Why |
+|---|---|---|---|
+| Postgres driver | ✅ **pgx v5** (native pool) | 12,108 · v5.13.0 | Faster than `database/sql`; supports COPY, LISTEN/NOTIFY and batching |
+| MySQL | 🔌 `database/sql` + go-sql-driver (44,141) | v1.11.0 | Uses the standard library interface |
+| Queries | ✅ **sqlc** (code generation) | n/a | No reflection, type-safe, fastest |
+| ORMs | 🔌 GORM (44,668), ent (1,792), bun (1,366) | n/a | `weft` only manages pool lifecycle, health and telemetry, so any of them plugs in |
+| Migrations | ✅ **goose** | 3,081 · v3.30.2 | Go migrations, `embed.FS` support, no "dirty state" lockups. golang-migrate (7,545) is more widely used but has that failure mode |
+| Caching | See §4.11 | n/a | n/a |
+
+### 4.11 Caching and load protection
+
+**Two layers:**
+
+- **Load protection is core.** Package `weft/load` uses only the standard library. It protects *any* expensive call (database, external API, another service), with or without a cache.
+- **Caching is an add-on.** Package `weft/cache` holds the logic and uses only the standard library. It lives in the core module, so if you don't import it, it isn't in your binary. Storage backends are separate modules you add when needed.
+
+#### `weft/load` (core): protection with or without a cache
+
+| Mechanism | Problem it solves | Detail |
+|---|---|---|
+| **Per-key coalescing** (generic singleflight) | Many concurrent requests for the same key all hit the source | The loader runs with `context.WithoutCancel` plus its own timeout, so one caller cancelling doesn't fail everyone else. Each waiter can still give up on its own deadline. Panics are recovered. A cleaner alternative to `x/sync/singleflight` |
+| **Batching** (dataloader-style) | N+1 queries; chatty calls to external APIs | Collects keys over a window (default 1 ms, max 100 keys) into one `BulkLoader` call |
+| **Per-dependency guard** | A slow source overwhelmed by requests that miss the cache | Timeout, concurrency limit (bulkhead), rate limit and breaker from §4.8, configured per dependency in `service.yaml` |
+| **Short error memo** (opt-in) | Every request retrying a source that is already failing | Caches an error for a short time (for example 500 ms) |
+
+```go
+getRate := load.New(fx.GetRate,                 // func(ctx, Currency) (Rate, error)
+    load.Dependency("fx-api"),                  // timeout, bulkhead, limiter, breaker from config
+    load.Batch(fx.GetRates, time.Millisecond),  // optional
+)
+```
+
+#### `weft/cache` (add-on): tiered read-through cache
+
+```go
+users := cache.New[UserID, *User]("users",      // policy comes from service.yaml → caches.users
+    cache.Loader(q.GetUser),  cache.BulkLoader(q.GetUsers),
+    cache.L1(otter.New()),    cache.L2(redis.New(rdb)),
+)
+u, err := users.Get(ctx, id)        // or GetMany(ctx, ids)
+users.Invalidate(ctx, id)           // after a write
+```
+
+**How `Get` works:**
+
+1. **L1 has a fresh value:** return it.
+2. **L1 value has passed its soft TTL:** return the stale value now, and start one background refresh (coalesced).
+3. **L1 value is close to expiry:** refresh early with a probability that increases as expiry approaches (**XFetch**), so popular keys never all expire at once.
+4. **L1 miss:** coalesce the request, then check L2. On an L2 hit, fill L1 and return.
+5. **L2 miss:** take a **distributed lease** (`SET k:lease token NX PX 2s`). The replica that gets it loads from the source through the dependency guard, writes L2 with a jittered TTL, and releases the lease (compare-and-delete in Lua). The other replicas wait for L2 to be filled, returning a stale value if they have one, and load it themselves only if the lease expires. *The lease improves performance; correctness never depends on it.*
+6. **The record doesn't exist:** store a **tombstone** for the negative TTL. 🔌 A Bloom filter can reject unknown keys before they reach L2.
+7. **The source fails:** return a stale value if it is still within `stale_if_error`; otherwise return a typed `WEFT` error.
+8. **L2 is unreachable:** a breaker skips L2. Then L1, coalescing and the bulkhead protect the database.
+
+**Stampede scenarios and what handles them:**
+
+| Scenario | Handled by |
+|---|---|
+| A popular key expires and every request hits the database | Coalescing in each process, a lease across replicas, stale-while-revalidate, XFetch |
+| Many keys written together expire together | TTL jitter (default ±10%) |
+| Requests for records that don't exist (penetration) | Tombstones, plus an optional Bloom filter |
+| The cache cluster goes down (avalanche) | L1 keeps serving, the L2 breaker opens, the bulkhead and load shedder protect the database |
+| Cold start after a deploy | Optional `Warm(keys)` hook; rolling deploys keep L2 warm |
+| An external API is slow or rate-limited | Dependency guard, stale-if-error, batching |
+
+**Invalidation:**
+- **Write path:** write to the database, then call `Invalidate`, which deletes from L2, drops the local L1 entry, and broadcasts on NATS `weft.cache.inval.<name>` so other replicas drop theirs.
+- **Guaranteed delivery:** for writes that must invalidate, publish the invalidation through the outbox (§4.9).
+- **Bulk invalidation:** keys are versioned (`users:v3:<id>`); bump the version to invalidate a whole namespace.
+- **Safety net:** a short L1 TTL by default (30 s) bounds how stale any replica can be.
+- **rueidis adapter:** server-assisted client-side caching (RESP3 tracking) replaces both L1 and the broadcast.
+
+**Observability:** metrics for hit, miss, stale-served, coalesced, lease-waited, early-refresh, tombstone, and load latency per cache. Spans for each tier. `redisotel` on the L2 client.
+
+#### Library choices
+
+| Role | Choice | Adoption / latest | Notes |
+|---|---|---|---|
+| Coalescing | ✅ Own generic implementation in `weft/load` | std | `x/sync/singleflight` (4,930) is the reference, but it isn't generic and its waiters share the first caller's context |
+| L1 | 🔌 **otter v2** (default) | 107 · v2.4.0 (Oct 2026) | Fastest; built-in loading, bulk loading and refresh-ahead (`RefreshCalculator`) |
+| L1 alternatives | 🔌 ristretto (271), ttlcache (501); bigcache/freecache (375/604) for large values without GC pressure | n/a | ✗ `patrickmn/go-cache` (5,729) has had no release since 2017 |
+| L2 | 🔌 **go-redis v9** (default) | 16,692 · v9.24.1 | Redis or Valkey; the lease is built in (no Redlock needed) |
+| L2 with client-side caching | 🔌 rueidis / valkey-go | ≈335 · v1.0.80 | Fastest option for read-heavy workloads |
+| L2 without Redis | 🔌 NATS KV | n/a | Reuses the default broker. ⚠️ Benchmark it; it isn't a dedicated cache |
+| Locks (reference) | bsm/redislock (525), redsync (640) | n/a | Not needed: a lease is a hint, not a mutex |
+| Codec | ✅ proto (🔌 vtproto) for proto values, JSON otherwise; zstd (`klauspost/compress`, 3,691) above 1 KiB | n/a | ✗ msgpack v5 (no release since 2023) |
+| Penetration filter | 🔌 bits-and-blooms/bloom v3 | 267 · v3.7.2 | Optional |
+| Prior art | sturdyc (26, active) for coalescing, early refresh and batching; go-zero cache for tombstones and expiry jitter; Facebook's memcache leases | n/a | Ideas borrowed; no dependency |
+
+### 4.12 Jobs and workflows
+
+| Concern | Choice | Adoption / latest | Why |
+|---|---|---|---|
+| In-process cron | ✅ gocron v2 | 645 · v2.23.2 | robfig/cron (6,557) has had no release since 2020 |
+| Durable jobs | 🔌 **River** (Postgres) | 216 · v0.51.2 | Enqueued in the same transaction as business writes |
+| Durable jobs (Redis) | 🔌 asynq | 1,284 · v0.26.0 | For teams on Redis (the looklook pattern) |
+| Workflows and sagas | 🔌 Temporal | 796 · v1.52.0 | Replaces DTM (client last released 2023) |
+
+### 4.13 Security
+
+| Concern | Choice | Adoption / latest | Notes |
+|---|---|---|---|
+| mTLS | ✅ Provided by the mesh (§4.6) | n/a | Nothing to do in application code |
+| JWT | ✅ golang-jwt v5 | **19,155** · v5.4.0 | Most used |
+| OIDC / JWKS | ✅ coreos/go-oidc v3 | 2,082 · v3.21.0 | Handles key rotation |
+| JWE / advanced JOSE | 🔌 lestrrat-go/jwx v3 | 213 | When needed |
+| Authorization | ✅ Scope checks generated from proto `auth:`; 🔌 casbin (1,618), OpenFGA, OPA | n/a | Simple checks are declarative; complex models plug in |
+| Secrets and supply chain | ✅ External Secrets Operator; `ko` SBOM, cosign, SLSA provenance | n/a | n/a |
+
+### 4.14 Build, deploy, operate
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Images | ✅ `ko`, distroless base, multi-arch, PGO-enabled builds | No Dockerfile |
+| Manifests | ✅ Generated Kustomize, including mesh resources (waypoint, AuthorizationPolicy), HPA, PDB, probes, KEDA, migration Job | `service.yaml` → `deploy/gen/` |
+| Delivery | ✅ Argo CD (GitOps), plus Argo Rollouts canaries using Istio traffic splitting, gated by SLO analysis | Automatic rollback |
+| CI | ✅ GitHub Actions: `weft check` → `buf breaking` → tests → benchmarks (benchstat gate) → size budget → `ko build` → sign → GitOps PR | Catches performance and bloat regressions |
+| Local | ✅ `weft dev`: compose (NATS, Postgres, Valkey, otel-lgtm, Toxiproxy) plus `air` hot reload. 🔌 Tilt with kind and Istio for mesh parity | Same service names locally and in the cluster |
+
+### 4.15 Developer tooling and testing
+
+| Concern | Choice | Adoption / latest | Why |
+|---|---|---|---|
+| CLI | ✅ cobra | **99,323** · v1.10.2 | Most used and familiar |
+| Assertions | ✅ testify | 11,085 · v1.12.1 | Familiar, so less to learn; go-cmp (5,007) for diffs |
+| Mocks | ✅ go.uber.org/mock | 4,006 · v0.6.0 | `golang/mock` (12,546) is archived |
+| Integration tests | ✅ testcontainers-go | 2,396 · v0.45.0 | Real dependencies |
+| Linting | ✅ golangci-lint v2 plus `weft` analyzers (no `context.Background` in handlers, typed slog attributes on hot paths, no `http.DefaultClient`…) | n/a | Rules enforced in code |
+| Load tests | ✅ k6 scripts generated per method; `weft bench` | n/a | Checks performance and SLOs |
+
+### 4.16 Agent layer
+
+| Concern | Choice | Adoption / latest | Why |
+|---|---|---|---|
+| MCP SDK | ✅ **Official `modelcontextprotocol/go-sdk`** | **3,599** · v1.9.0 | Now more widely used than mark3labs/mcp-go (2,862) |
+| `weft mcp` | ✅ Tools: scaffold, gen, check, test, bench, traces, logs, slo_status, deploy_plan | n/a | Agents can check that their change works |
+| Service tools | 🔌 `protoc-gen-weft-mcp`: methods marked `mcp: true` become MCP tools, with the same auth checks | n/a | n/a |
+| Context | ✅ Generated `AGENTS.md` and `CLAUDE.md`, plus skills | n/a | n/a |
+| Guardrails | ✅ `--json` on every command, `weft explain`, deploys show a plan first, production needs human approval, audit log | n/a | n/a |
+
+---
+
+## 5. Performance
+
+**Targets** (measured in CI on a reference machine, with regressions above 5% failing via benchstat):
+
+| Path | Target for `weft`'s own overhead |
+|---|---|
+| Middleware chain (log, trace, metrics, recovery, timeout, auth) | ≤ 2 µs and **0 allocations** per request, excluding the exporters |
+| Breaker, shedder and limiter check | ≤ 100 ns, 0 allocations |
+| Hello-world gRPC throughput | Within 5% of bare grpc-go |
+| Hello-world HTTP throughput | Within 5% of bare `net/http` |
+| Hello-service binary | Size budget tracked; core module adds ≤ 3 MB |
+
+**Practices:**
+- grpc-go performance options on by default (receive buffer pool, shared write buffer). 🔌 vtprotobuf codec.
+- `sync.Pool` for buffers; typed slog attributes; no `fmt` or reflection on hot paths.
+- Telemetry stays cheap: head sampling, batching exporters, metric instruments created once at startup.
+- PGO from production profiles; `GOMEMLIMIT` taken from the cgroup.
+- The mesh adds latency of its own. Ambient's ztunnel (L4) is cheap; waypoints are only created where L7 features are needed.
+
+---
+
+## 6. Keeping the learning curve small
+
+- **Five concepts:** `App`, `Service` (generated from proto), `Middleware`, `Adapter`, `Config`.
+- **APIs shaped like the standard library:** handlers take `context.Context`, logs are a `*slog.Logger`, HTTP is `http.Handler`. Nothing new to learn there.
+- **One way to do each thing.** Alternatives are adapters, not parallel APIs.
+- **A one-page quickstart:** `weft new orders && weft dev` gives a running service with traces in Grafana in under five minutes.
+- **Readable generated code**, with comments that point to the spec line that produced it.
+- **Self-explaining errors:** `weft explain WEFT1042`.
+- **Defaults you can see:** `weft config defaults` and `weft config print --effective`.
+
+---
+
+## 7. Explicitly not used (and why)
+
+| Not used | Reason |
+|---|---|
+| goctl `.api` DSL | Custom DSL; code generation edits files in place |
+| etcd / Consul discovery | The mesh plus Kubernetes Services cover discovery |
+| gin / echo / fiber / Hertz | Generated `net/http` handlers make them unnecessary; fiber and Hertz aren't `net/http`-compatible |
+| grpc-gateway | Generated in-process HTTP handlers avoid the extra marshal and proxy hop |
+| Linkerd as the default | ⚠️ Stable builds require a paid licence for organisations over 50 employees; kept as an adapter |
+| GORM as the default | Reflection overhead and hidden behaviour; allowed as an adapter |
+| viper as the default | Global state and many dependencies; allowed as an adapter |
+| uber/fx, wire | A container or generator that isn't needed with explicit constructors |
+| ELK, standalone Jaeger, nginx, DTM | Replaced by the Grafana stack, Tempo, Istio Gateway, and the outbox plus Temporal |
+| `gopkg.in/yaml.v3`, `golang/mock`, `robfig/cron` | Unmaintained; replaced by their maintained successors |
+
+---
+
+## 8. Milestones
+
+1. **Core:** `weft.App`, `net/http` and grpc-go transports, middleware, errors, config with defaults and schema, `weft new`, `weft gen`, `weft check`. Benchmarks and size budget in CI from day one.
+2. **Telemetry:** `weft/otel`, slog bridge, RED metrics, `weft dev` with otel-lgtm.
+3. **Resilience and load protection:** breaker, shedder, retry budget, limiter, all driven by proto annotations, plus `weft/load` (coalescing, batching, per-dependency guards).
+4. **Mesh:** `weft platform install` (Istio ambient), generated waypoints, AuthorizationPolicy, Gateway, mesh retries disabled.
+5. **Messaging and data:** `weft/pubsub` with NATS (default) and Kafka adapters, outbox, pgx with sqlc and goose, `weft/cache` with otter, redis and natskv backends, leases, and NATS invalidation.
+6. **Deployment:** ko, Kustomize, Argo CD and Rollouts with SLO gates, KEDA, PGO pipeline.
+7. **Agent layer:** `weft mcp`, generated `AGENTS.md`, service MCP tools. (`--json` and `weft explain` start in milestone 1.)
+8. **Adapters:** connect, zap/zerolog, sonic, vtproto, otter, rueidis, River/asynq/Temporal, casbin/OpenFGA/OPA, Linkerd/Cilium.
+
+---
+
+## 9. Open questions
+
+- **Benchmark on our own hardware before freezing defaults:** grpc-go vs connect, slog vs zerolog handler, NATS vs Kafka, Istio ambient (with and without a waypoint) vs Linkerd. Most published numbers are vendor-run or anecdotal.
+- **`encoding/json/v2`:** switch the core codec when it is GA without `GOEXPERIMENT`.
+- **protovalidate cost:** measure CEL validation on hot paths; consider generated validators if it's too slow.
+- **vtprotobuf maintenance:** no release since Jan 2024. Decide whether to fork or drop it.
+- **Waypoint per namespace vs per service:** a trade-off between cost and isolation.
+- **Non-Kubernetes targets:** out of scope while the mesh is required.
+
+---
+
+## Sources
+
+- Adoption and latest-release data: pkg.go.dev "Imported by" counts and `proxy.golang.org/@latest`, collected 2026-12-02.
+- gRPC benchmarks: [engineered.at: Benchmarking gRPC in Go](https://engineered.at/articles/benchmarking-grpc-golang), [kmcd.dev: Benchmarking Go gRPC](https://kmcd.dev/posts/benchmarking-go-grpc/), [connect-go discussion #390](https://www.github.com/connectrpc/connect-go/discussions/390), [Buf: Connect vs gRPC conformance](https://buf.build/blog/grpc-conformance-deep-dive)
+- Mesh: [arXiv 2411.02267: Service mesh mTLS performance comparison](https://arxiv.org/html/2411.02267v1), [Buoyant: gRPC load-balancing benchmark 2026 (vendor)](https://www.buoyant.io/blog/benchmarking-grpc-load-balancing-on-kubernetes-linkerd-vs-istio-vs-cilium), [Istio: ztunnel L4 networking](https://preliminary.istio.io/latest/docs/ambient/usage/ztunnel/), [Istio 1.31 change notes](https://istio.io/latest/news/releases/1.31.x/announcing-1.31/change-notes), [Buoyant: How Linkerd licensing works](https://www.buoyant.io/articles/how-linkerd-licensing-actually-works-apache-2-0-edge-releases-and-what-bel-pays-for), [The New Stack: Linkerd release model](https://thenewstack.io/buoyant-revises-release-model-for-the-linkerd-service-mesh/)
+- JSON v2: [Go blog: A new experimental Go API for JSON](https://go.dev/blog/jsonv2-exp), [pkg.go.dev: encoding/json/v2](https://pkg.go.dev/encoding/json/v2)
+- Kafka clients: [pkg.go.dev: franz-go](https://pkg.go.dev/github.com/twmb/franz-go), [gguridi/benchmark-kafka-go-clients](https://www.github.com/gguridi/benchmark-kafka-go-clients)
+- Logging: [Go slog benchmarks](https://go.googlesource.com/exp/+/master/slog/benchmarks), [Better Stack: Go logging libraries compared](https://betterstack.com/community/guides/logging/best-golang-logging-libraries), [fortio/logger-bench](https://github.com/fortio/logger-bench)
+- NATS vs Kafka: [Encore: NATS vs Kafka](https://encore.dev/articles/nats-vs-kafka), [University of Turku: A Comparative Study of Kafka and NATS](https://www.utupub.fi/handle/10024/182402), [Synadia NATS vs Kafka (vendor)](https://synadia.com/lp/ty-nats-vs-kafka)
