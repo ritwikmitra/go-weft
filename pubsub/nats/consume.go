@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -58,7 +57,7 @@ func (d *Driver) consumeOnce(ctx context.Context, sub pubsub.Subscription, handl
 		return fmt.Errorf("no stream holds %s: %w", sub.Subject, err)
 	}
 	cons, err := d.js.CreateOrUpdateConsumer(ctx, stream, jetstream.ConsumerConfig{
-		Durable: durableName(sub), FilterSubject: sub.Subject, AckPolicy: jetstream.AckExplicitPolicy,
+		Durable: pubsub.ConsumerName(sub.Group, sub.Subject), FilterSubject: sub.Subject, AckPolicy: jetstream.AckExplicitPolicy,
 		AckWait: sub.AckWait + 5*time.Second, MaxDeliver: -1, MaxAckPending: 4 * sub.Concurrency,
 	})
 	if err != nil {
@@ -90,13 +89,6 @@ func (d *Driver) consumeOnce(ctx context.Context, sub pubsub.Subscription, handl
 			handle(ctx, newDelivery(msg))
 		})
 	}
-}
-
-// durableName is a consumer name unique per group and subject: NATS names
-// cannot hold ".", "*" or ">".
-func durableName(sub pubsub.Subscription) string {
-	r := strings.NewReplacer(".", "_", "*", "any", ">", "all")
-	return r.Replace(sub.Group + "__" + sub.Subject)
 }
 
 // delivery adapts a jetstream.Msg.

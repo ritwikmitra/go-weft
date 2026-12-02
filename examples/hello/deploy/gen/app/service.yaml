@@ -1,0 +1,31 @@
+# Copied by weft gen from service.yaml (mounted at /etc/hello/service.yaml). DO NOT EDIT.
+# Service configuration. Every key has a default; list them all with
+#   weft config defaults
+# Override any key with WEFT_<KEY> environment variables or --set key=value.
+app:
+  name: hello
+  log:
+    format: text   # json in production
+
+# Telemetry is off until an OTLP endpoint is set; `weft dev run` sets it to
+# the local Grafana stack. In Kubernetes point it at the collector, e.g.
+#   telemetry:
+#     endpoint: otel-collector.observability:4317
+
+# Service mesh (Istio ambient). `weft gen` writes the Namespace, Service,
+# identity and least-privilege policies to deploy/gen/mesh/. Only the
+# services listed in callers may call this one, e.g.
+#   mesh:
+#     callers: [web, billing.finance]   # name (same namespace) or name.namespace
+#     gateway:
+#       hosts: [api.example.com]        # expose HTTP through the weft gateway
+#       paths: [/v1/hello]
+
+# Deployment. `weft gen` writes deploy/gen/app/ (Deployment, HPA, PDB, the
+# config as a ConfigMap); `weft deploy plan` builds the image with ko and
+# shows the diff. Defaults: 2-10 replicas at 70% CPU, rolling updates, e.g.
+#   deploy:
+#     resources: {cpu: 250m, memory: 256Mi, memory_limit: 512Mi}
+#     secret_env: [hello-secrets]   # WEFT_POSTGRES_URL and other secrets
+#     rollout: {strategy: canary, steps: [10, 50]}   # Argo Rollouts, SLO-gated
+#     gitops: {repo: https://github.com/acme/hello}   # Argo CD Application

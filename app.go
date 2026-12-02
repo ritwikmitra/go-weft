@@ -43,7 +43,11 @@ type Config struct {
 	// so load balancers and the mesh stop sending new traffic first. Set it to
 	// a few seconds in Kubernetes; keep 0 for local development.
 	DrainDelay time.Duration `yaml:"drain_delay" default:"0s" doc:"Time between reporting not-ready and stopping servers."`
-	Log        LogConfig     `yaml:"log"`
+	// MemoryLimitRatio sets the Go memory limit (GOMEMLIMIT) to this share
+	// of the container's memory limit, so the GC works harder before the
+	// kernel kills the process. GOMEMLIMIT, when set, wins.
+	MemoryLimitRatio float64   `yaml:"memory_limit_ratio" default:"0.9" doc:"Share of the container memory limit used as the Go memory limit; 0 leaves it unset. GOMEMLIMIT overrides it."`
+	Log              LogConfig `yaml:"log"`
 }
 
 // LogConfig configures the default slog logger.
@@ -124,6 +128,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.cancel = cancel
 	a.mu.Unlock()
 
+	a.setMemoryLimit()
 	errc, running := a.startServers(ctx, cancel)
 	a.health.SetReady(true)
 	a.logger.LogAttrs(ctx, slog.LevelInfo, "app started",

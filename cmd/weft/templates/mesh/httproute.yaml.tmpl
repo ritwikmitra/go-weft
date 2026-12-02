@@ -23,6 +23,16 @@ spec:
             value: "{{.}}"
 {{- end}}
       backendRefs:
+{{- if .Canary}}
+        # Weights are shifted by the canary rollout (deploy.rollout).
+        - name: {{.Name}}-stable
+          port: {{.HTTPPort}}
+          weight: 100
+        - name: {{.Name}}-canary
+          port: {{.HTTPPort}}
+          weight: 0
+{{- else}}
         - name: {{.Name}}
           port: {{.HTTPPort}}
+{{- end}}
 {{- end}}

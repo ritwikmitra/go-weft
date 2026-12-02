@@ -1,0 +1,11 @@
+# ko builds the image straight from Go, without a Dockerfile: a static
+# binary on a distroless, non-root base, for both CPU architectures. A
+# default.pgo next to main.go (weft pgo pull) turns on profile-guided
+# optimisation.
+defaultBaseImage: gcr.io/distroless/static-debian12:nonroot
+defaultPlatforms: [linux/amd64, linux/arm64]
+builds:
+  - id: hello
+    main: ./cmd/hello
+    flags: [-trimpath]
+    ldflags: [-s, -w]

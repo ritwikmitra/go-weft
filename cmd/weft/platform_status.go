@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -13,6 +14,7 @@ type platformStatus struct {
 	GatewayAPI string        `json:"gateway_api"` // CRD bundle version, or "absent"
 	Istio      []helmRelease `json:"istio"`       // Helm releases in istio-system
 	Gateway    string        `json:"gateway"`     // ready, not ready, or absent
+	Addons     []helmRelease `json:"addons"`      // keda, argo-rollouts, argocd releases found
 	Ready      bool          `json:"ready"`
 	Missing    []string      `json:"missing,omitempty"`
 }
@@ -51,7 +53,7 @@ func platformStatusCmd(g *globals, o *platformOpts) *cobra.Command {
 // installed are reported in Missing, not as errors.
 func (o *platformOpts) status() (platformStatus, error) {
 	s := platformStatus{GatewayAPI: "absent", Gateway: "absent"}
-	if v, ok := o.get("crd", "gateways.gateway.networking.k8s.io",
+	if v, ok := o.get("crd/gateways.gateway.networking.k8s.io",
 		`{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}`); ok {
 		s.GatewayAPI = v
 	}
@@ -66,18 +68,36 @@ func (o *platformOpts) status() (platformStatus, error) {
 	if err := json.Unmarshal([]byte(out), &s.Istio); err != nil {
 		return s, fmt.Errorf("helm list: %w", err)
 	}
-	if v, ok := o.get("gateway", gatewayName, `{.status.conditions[?(@.type=="Programmed")].status}`, "-n", gatewayNamespace); ok {
+	if v, ok := o.get("gateway/"+gatewayName, `{.status.conditions[?(@.type=="Programmed")].status}`, "-n", gatewayNamespace); ok {
 		s.Gateway = map[bool]string{true: "ready", false: "not ready"}[v == "True"]
 	}
+	s.Addons = o.addonReleases()
 	s.Missing = missingComponents(s)
 	s.Ready = len(s.Missing) == 0
 	return s, nil
 }
 
-// get returns a jsonpath field of one resource, and false when the
-// resource (or its type) does not exist or cannot be read.
-func (o *platformOpts) get(kind, name, jsonpath string, extra ...string) (string, bool) {
-	out, err := execute(o.kubectl(append([]string{"get", kind, name, "-o", "jsonpath=" + jsonpath}, extra...)...))
+// addonReleases returns the Helm releases of the add-ons installed in any
+// namespace; none (or a failing helm) gives an empty list.
+func (o *platformOpts) addonReleases() []helmRelease {
+	list := command{Args: []string{"helm", "list", "--all-namespaces", "-o", "json"}}
+	if o.context != "" {
+		list.Args = append(list.Args, "--kube-context", o.context)
+	}
+	var all []helmRelease
+	out, err := output(list)
+	if err != nil || json.Unmarshal([]byte(out), &all) != nil {
+		return []helmRelease{}
+	}
+	return slices.DeleteFunc(all, func(r helmRelease) bool {
+		return !slices.Contains([]string{"keda", "argo-rollouts", "argocd"}, r.Name)
+	})
+}
+
+// get returns a jsonpath field of one resource, named kind/name, and false
+// when the resource (or its type) does not exist or cannot be read.
+func (o *platformOpts) get(resource, jsonpath string, extra ...string) (string, bool) {
+	out, err := execute(o.kubectl(append([]string{"get", resource, "-o", "jsonpath=" + jsonpath}, extra...)...))
 	return strings.TrimSpace(out), err == nil
 }
 
@@ -110,6 +130,9 @@ func humanStatus(s platformStatus) string {
 		fmt.Fprintf(&b, "%-13s %s %s (%s)\n", r.Name, r.Chart, r.Status, r.AppVersion)
 	}
 	fmt.Fprintf(&b, "Gateway       %s/%s %s\n", gatewayNamespace, gatewayName, s.Gateway)
+	for _, r := range s.Addons {
+		fmt.Fprintf(&b, "%-13s %s %s (%s)\n", r.Name, r.Chart, r.Status, r.AppVersion)
+	}
 	if s.Ready {
 		b.WriteString("Platform ready.")
 	} else {

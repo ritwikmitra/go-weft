@@ -134,8 +134,8 @@ func (d *serviceData) replaceWeft(target, checkout string) error {
 }
 
 // setupSteps are the steps that make the rendered service at target build:
-// install the code-generation tools, generate code, tidy, generate the mesh
-// manifests and build.
+// install the code-generation tools, generate code, tidy, generate the
+// Kubernetes manifests and build.
 func setupSteps(g *globals, target string, d serviceData) []namedStep {
 	stream := !g.json
 	return []namedStep{
@@ -164,9 +164,9 @@ func setupSteps(g *globals, target string, d serviceData) []namedStep {
 			_, err := run(target, stream, "go", "mod", "tidy")
 			return err
 		}},
-		// Mesh manifests come from the service's own config, so the
-		// service must build first.
-		{"generate mesh", func() error { _, err := generateMesh(target, ""); return err }},
+		// Manifests come from the service's own config, so the service
+		// must build first.
+		{"generate manifests", func() error { _, err := generateManifests(target, ""); return err }},
 		{"go build", func() error { _, err := run(target, stream, "go", "build", "./..."); return err }},
 	}
 }

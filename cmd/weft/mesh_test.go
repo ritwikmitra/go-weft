@@ -15,10 +15,10 @@ import (
 	"github.com/ritwikmitra/go-weft/mesh"
 )
 
-// spec returns a meshSpec for "orders" with the mesh defaults, then edit.
-func spec(t *testing.T, grpcAddr string, edit func(*mesh.Config)) meshSpec {
+// spec returns a serviceSpec for "orders" with the mesh defaults, then edit.
+func spec(t *testing.T, grpcAddr string, edit func(*mesh.Config)) serviceSpec {
 	t.Helper()
-	var s meshSpec
+	var s serviceSpec
 	s.App.Name = "orders"
 	s.Transport.HTTP.Addr, s.Transport.GRPC.Addr = ":8080", grpcAddr
 	s.Mesh = &mesh.Config{}
@@ -55,14 +55,14 @@ func TestMeshDataWaypointAndGateway(t *testing.T) {
 }
 
 func TestMeshDataErrors(t *testing.T) {
-	for name, s := range map[string]meshSpec{
+	for name, s := range map[string]serviceSpec{
 		"bad caller": spec(t, "", func(m *mesh.Config) { m.Callers = []string{"Web"} }),
-		"hosts no http": func() meshSpec {
+		"hosts no http": func() serviceSpec {
 			s := spec(t, ":9090", func(m *mesh.Config) { m.Gateway.Hosts = []string{"a.io"} })
 			s.Transport.HTTP.Addr = ""
 			return s
 		}(),
-		"bad listen addr": func() meshSpec { s := spec(t, "", func(*mesh.Config) {}); s.Transport.HTTP.Addr = "8080"; return s }(),
+		"bad listen addr": func() serviceSpec { s := spec(t, "", func(*mesh.Config) {}); s.Transport.HTTP.Addr = "8080"; return s }(),
 	} {
 		if _, err := newMeshData(s); err == nil || !strings.Contains(err.Error(), "WEFT1704") {
 			t.Errorf("%s: %v", name, err)

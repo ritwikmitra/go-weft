@@ -14,7 +14,7 @@ import (
 func genCmd(g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "gen",
-		Short: "Generate gen/ from the protos and SQL queries, and deploy/gen/mesh/ from the mesh config",
+		Short: "Generate gen/ from the protos and SQL queries, and deploy/gen/ from the mesh and deploy config",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			files, err := generate(".", !g.json, "")
@@ -26,7 +26,7 @@ func genCmd(g *globals) *cobra.Command {
 	}
 }
 
-// generate runs generateCode and then generateMesh, and returns the
+// generate runs generateCode and then generateManifests, and returns the
 // paths of every generated file. With outBase set, output goes under
 // outBase instead of dir (used by `weft check` to detect drift without
 // touching the service).
@@ -35,8 +35,8 @@ func generate(dir string, stream bool, outBase string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	mesh, err := generateMesh(dir, outBase)
-	return append(files, mesh...), err
+	manifests, err := generateManifests(dir, outBase)
+	return append(files, manifests...), err
 }
 
 // generateCode generates the Go code in gen/: from the protos (buf, which

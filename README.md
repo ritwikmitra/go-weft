@@ -2,7 +2,7 @@
 
 *Weave resilient services.* An opinionated Go microservice framework for people and AI agents, inspired by go-zero, go-kratos and go-zero-looklook. The design and library choices are in [framework-preferences.md](framework-preferences.md).
 
-> Status: **milestone 5** (core, telemetry, resilience and load protection, mesh, messaging and data).
+> Status: **milestone 6** (core, telemetry, resilience and load protection, mesh, messaging and data, deployment).
 
 ## Quickstart
 
@@ -19,13 +19,31 @@ weft check                                       # gofmt, vet, gen drift, tests,
 weft dev run                                     # same service + Grafana on :3000 (needs Docker or Podman)
 weft new greeter --with postgres,nats,redis      # + Postgres (sqlc, goose), NATS events via an outbox, a Redis-backed cache
 weft dev up                                      # Grafana + local Postgres, NATS, Valkey containers
-weft platform install                            # Istio ambient + Gateway API in the current cluster (kubectl, helm)
-kubectl apply -k deploy/gen/mesh                 # the service's namespace, Service, identity and policies
+weft platform install --with keda,rollouts       # Istio ambient + Gateway API (+ KEDA, Argo Rollouts) in the current cluster
+weft deploy plan                                 # build the image with ko, diff against the cluster, print a digest
+weft deploy apply --approve <digest>             # apply exactly that plan
 ```
 
 The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way, and `examples/greeter` one generated `--with postgres,nats,redis`.
 
 ## What's included
+
+### Milestone 6: deployment
+
+| Piece | Where | Notes |
+|---|---|---|
+| Deploy config | `deploy:` in `service.yaml` (`deploy.Config`) | Replicas and autoscaling bounds, resources, `secret_env`, `queues` (lag scaling), `rollout` (`rolling` or `canary` with steps, pause and SLO thresholds), `gitops` |
+| Generated workload | `weft gen` → `deploy/gen/app/` | Deployment (or Argo Rollout), HPA (or KEDA ScaledObject), PodDisruptionBudget, the config as a hashed ConfigMap (a config change rolls the pods), probes on the admin port, non-root read-only container, grace period from `app.stop_timeout`; `deploy/gen/kustomization.yaml` covers mesh and app; `weft check` reports drift |
+| Images | ko, `.ko.yaml` | No Dockerfile: distroless non-root base, amd64 and arm64, `-trimpath`; `default.pgo` is picked up automatically |
+| Plan, then apply | `weft deploy plan\|apply` | `plan` builds and pushes (`--repo`, `KO_DOCKER_REPO`; `kind.local` for kind), runs `kubectl diff` and saves the resolved manifests under a digest; `apply --approve <digest>` applies exactly that plan, once, within an hour, to the context it was planned against |
+| Canary | `rollout: {strategy: canary}` | Argo Rollouts with the Gateway API plugin shifts weights on the east-west HTTPRoute/GRPCRoute at the waypoint and on the gateway route; an AnalysisTemplate checks server faults and p99 latency from the RED metrics in Prometheus and rolls back on a breach |
+| Queue autoscaling | `deploy.queues` | KEDA ScaledObject with CPU plus `nats-jetstream` or `kafka` lag triggers; the consumer name comes from `pubsub.ConsumerName` |
+| GitOps | `weft deploy release`, `deploy.gitops` | Builds, pushes and pins the image digest in `deploy/release/kustomization.yaml`; generated CI (`.github/workflows/weft.yml`) runs `weft check`, `buf breaking`, `weft deploy release`, cosign keyless signing and opens a pull request; `deploy/gen/argocd/application.yaml` points Argo CD at `deploy/release` |
+| PGO | `weft pgo pull --from <admin url>` | Records CPU profiles from running instances and merges them into `cmd/<svc>/default.pgo` |
+| Memory limit | `app.memory_limit_ratio` (0.9) | The App sets the Go memory limit from the container's cgroup limit unless `GOMEMLIMIT` is set |
+| Platform add-ons | `weft platform install --with keda,rollouts,argocd` | KEDA 2.21.1, Argo Rollouts 1.10 with the Gateway API plugin v0.18.0 (for the nodes' architecture), Argo CD; `weft platform status` lists them |
+
+Verified on kind with Istio 1.32 ambient, KEDA 2.21 and Argo Rollouts 1.10. The first `weft deploy plan` lists every object as new (kubectl cannot diff into a namespace that does not exist yet). Plans of an unchanged service get the same digest, because ko builds are reproducible. A plan is refused when applied a second time. Healthy releases moved HTTP and gRPC traffic 20% → 50% → 100% at the waypoint with the analysis passing. A release whose handler returned INTERNAL was aborted at 20% about a minute later, and all traffic went back to stable. KEDA scaled a NATS consumer from 1 to 4 replicas within 10 s of a 300-message backlog, and back to 1 after the cooldown. The CPU triggers of the HPA and KEDA need metrics-server: managed clusters have it, kind does not. `weft deploy release` pushed to a registry and pinned the digest, and kustomize resolved it.
 
 ### Milestone 5: messaging and data
 
@@ -167,4 +185,4 @@ It tags the root module (`v0.2.0`), tidies the sub-modules against it, then tags
 
 ## Not yet (later milestones)
 
-Deployments and the rest of the Kubernetes manifests, KEDA scaling on broker lag (milestone 6), `weft mcp`, rueidis and Bloom-filter cache adapters, MySQL. See §8 of the preferences doc.
+`weft mcp` and service MCP tools (milestone 7), rueidis and Bloom-filter cache adapters, MySQL, Toxiproxy and hot reload in `weft dev`. See §8 of the preferences doc.

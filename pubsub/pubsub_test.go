@@ -169,3 +169,9 @@ func TestMatchSubject(t *testing.T) {
 		}
 	}
 }
+
+func TestConsumerName(t *testing.T) {
+	if got := pubsub.ConsumerName("billing", "orders.*.>"); got != "billing__orders_any_all" {
+		t.Fatal(got)
+	}
+}

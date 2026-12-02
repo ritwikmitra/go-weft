@@ -177,6 +177,26 @@ var entries = map[string]Entry{
 		Cause: "`weft gen` runs the service with --print-config effective to read its config, and that failed: the service does not build, or its config is invalid.",
 		Fix:   "Run `go build ./...` and `weft config effective` in the service and fix the error they print.",
 	},
+	"WEFT1706": {
+		Title: "Invalid deploy config",
+		Cause: "`weft gen` could not turn the deploy section of service.yaml into manifests: a value is out of range (replicas, cpu_target, resource quantities, canary steps), a canary has no waypoint or gateway route to split traffic at, deploy.queues has no nats.stream or kafka.brokers to read lag from, or admin.addr is empty so there is no port for probes.",
+		Fix:   "Fix the key named in the message; `weft config schema` describes every deploy key. For a canary of an HTTP-only service, set mesh.waypoint: always or expose it with mesh.gateway.hosts.",
+	},
+	"WEFT1707": {
+		Title: "Deploy step failed",
+		Cause: "`weft deploy plan`, `apply` or `release` failed: deploy/gen is missing (run weft gen), no image repository was given, ko could not build or push the image, or kubectl could not diff or apply the manifests (often a missing add-on such as KEDA or Argo Rollouts).",
+		Fix:   "Read the tool output in the message. Set KO_DOCKER_REPO (kind.local for kind) and log in to the registry; install add-ons with `weft platform install --with keda,rollouts`.",
+	},
+	"WEFT1708": {
+		Title: "Deploy plan not applicable",
+		Cause: "`weft deploy apply --approve` names a plan that does not exist, was already applied, is older than an hour, was changed after planning, or was made for another kubeconfig context.",
+		Fix:   "Run `weft deploy plan` against the cluster you mean to change, review the diff, then apply the digest it prints.",
+	},
+	"WEFT1709": {
+		Title: "Profile not recorded",
+		Cause: "`weft pgo pull` could not record a CPU profile from an instance's admin server, or could not merge the profiles.",
+		Fix:   "Check that the URL reaches the admin port (kubectl port-forward deploy/<name> 9091) and admin.pprof is true; run `go tool pprof` on the URL to see the error.",
+	},
 	"WEFT1801": {
 		Title: "Publish failed",
 		Cause: "pubsub.Publish could not get the broker to store a message: the broker is unreachable, no NATS stream holds the subject, the Kafka topic does not exist, or the context ended first. The error wraps the broker's own message.",

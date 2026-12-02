@@ -5,6 +5,7 @@ package conf
 import (
 	"github.com/ritwikmitra/go-weft"
 	"github.com/ritwikmitra/go-weft/admin"
+	"github.com/ritwikmitra/go-weft/deploy"
 	"github.com/ritwikmitra/go-weft/load"
 	"github.com/ritwikmitra/go-weft/mesh"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
@@ -27,6 +28,9 @@ type Config struct {
 	// Mesh is read by `weft gen`, which writes the Kubernetes and Istio
 	// resources in deploy/gen/mesh/; the service does not use it at run time.
 	Mesh mesh.Config `yaml:"mesh"`
+	// Deploy is read by `weft gen` too: the Deployment or canary Rollout,
+	// autoscaling and disruption budget in deploy/gen/app/.
+	Deploy deploy.Config `yaml:"deploy"`
 }
 
 // Transport configures the HTTP and gRPC servers.

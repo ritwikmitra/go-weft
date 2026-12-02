@@ -1,0 +1,57 @@
+# CI for hello: weft check and API compatibility on every change; on main,
+# build and sign the image and open a pull request that pins it in
+# deploy/release, which Argo CD syncs (deploy.gitops).
+name: weft
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - run: go install github.com/ritwikmitra/go-weft/cmd/weft@latest
+      - run: weft check --skip lint
+      - name: API stays compatible
+        if: github.event_name == 'pull_request'
+        run: go tool -modfile=tools/buf.mod buf breaking --against ".git#branch=origin/${{ github.base_ref }}"
+
+  release:
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+      pull-requests: write
+      id-token: write # keyless signing
+    env:
+      KO_DOCKER_REPO: ghcr.io/${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: sigstore/cosign-installer@v3
+      - run: go install github.com/ritwikmitra/go-weft/cmd/weft@latest
+      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+      - id: release
+        run: echo "image=$(weft deploy release --json | jq -r .image)" >> "$GITHUB_OUTPUT"
+      - run: cosign sign --yes "${{ steps.release.outputs.image }}"
+      - uses: peter-evans/create-pull-request@v7
+        with:
+          branch: release/hello
+          title: "Release hello ${{ github.sha }}"
+          commit-message: "Release hello ${{ github.sha }}"
+          add-paths: deploy/release/kustomization.yaml

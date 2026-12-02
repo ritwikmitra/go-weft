@@ -56,7 +56,7 @@ func checkGenDrift() ([]finding, string, error) {
 		fs = append(fs, finding{Rule: "WEFT1301", Tool: "gen", File: optionsProto,
 			Message: "weft options proto is missing or differs from this CLI's version", Fix: "weft gen"})
 	}
-	for _, root := range []string{"gen", meshDir} {
+	for _, root := range []string{"gen", genDir} {
 		want, err := hashTree(filepath.Join(tmp, root))
 		if err != nil {
 			return nil, "", err

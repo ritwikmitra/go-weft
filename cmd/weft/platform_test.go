@@ -59,3 +59,21 @@ func TestMissingComponents(t *testing.T) {
 		t.Fatalf("missing %v", got)
 	}
 }
+
+func TestAddonSteps(t *testing.T) {
+	o := &platformOpts{istio: istioVersion, gatewayAPI: gatewayAPIVersion, timeout: time.Minute, with: []string{"rollouts", "keda"}, nodeArch: "arm64"}
+	var names []string
+	for _, s := range o.installPlan() {
+		names = append(names, s.Name)
+	}
+	if !slices.Equal(names[len(names)-2:], []string{"keda", "argo rollouts"}) {
+		t.Fatalf("steps %v", names)
+	}
+	rollouts := o.installPlan()[len(names)-1].Commands[0].String()
+	if !strings.Contains(rollouts, "gatewayapi-plugin-linux-arm64") || !strings.Contains(rollouts, "--version "+rolloutsChartVersion) {
+		t.Fatalf("rollouts install: %s", rollouts)
+	}
+	if err := checkAddons([]string{"keda", "istio"}); err == nil {
+		t.Fatal("unknown add-on accepted")
+	}
+}

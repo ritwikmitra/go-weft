@@ -2,6 +2,7 @@ package pubsub
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -43,4 +44,15 @@ type Subscription struct {
 	// AckWait is how long the broker waits for a settlement before it
 	// delivers the message again.
 	AckWait time.Duration
+}
+
+// consumerChars maps the characters NATS consumer names cannot hold.
+var consumerChars = strings.NewReplacer(".", "_", "*", "any", ">", "all")
+
+// ConsumerName is the durable consumer name for a group's subscription to
+// subject, unique per group and subject: "billing" on "orders.*" is
+// "billing__orders_any". The NATS driver names its consumers this way, and
+// `weft gen` uses it to point KEDA at their lag.
+func ConsumerName(group, subject string) string {
+	return consumerChars.Replace(group + "__" + subject)
 }

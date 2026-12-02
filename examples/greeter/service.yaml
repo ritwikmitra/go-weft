@@ -20,6 +20,17 @@ app:
 #       hosts: [api.example.com]        # expose HTTP through the weft gateway
 #       paths: [/v1/greeter]
 
+# Deployment. `weft gen` writes deploy/gen/app/ (Deployment, HPA, PDB, the
+# config as a ConfigMap); `weft deploy plan` builds the image with ko and
+# shows the diff. Defaults: 2-10 replicas at 70% CPU, rolling updates, e.g.
+#   deploy:
+#     resources: {cpu: 250m, memory: 256Mi, memory_limit: 512Mi}
+#     secret_env: [greeter-secrets]   # WEFT_POSTGRES_URL and other secrets
+#     rollout: {strategy: canary, steps: [10, 50]}   # Argo Rollouts, SLO-gated
+#     gitops: {repo: https://github.com/acme/greeter}   # Argo CD Application
+#     queues:
+#       greeter.greeted: {lag: 100}   # KEDA scales on consumer lag
+
 # Postgres: migrations in db/migrations run at startup; queries in
 # db/queries become gen/db with `weft gen` (sqlc). `weft dev up` starts a
 # local server and creates this database. In production set
