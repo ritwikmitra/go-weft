@@ -14,6 +14,7 @@
 //	enum:"json,text"     allowed values
 //	required:"true"      must be non-zero after loading
 //	env:"PORT"           exact environment variable name, overriding the prefix rule
+//	secret:"true"        a credential: printed redacted (passwords in URLs, whole tokens)
 package config
 
 import (
@@ -73,6 +74,11 @@ func EnvPrefix(p string) Option { return func(l *loader) { l.envPrefix = p } }
 //	-c, --config PATH          YAML file to load (must exist)
 //	--set KEY=VALUE            override one key; repeatable
 //	--print-config MODE        print defaults | effective | schema, then return ErrExit
+//
+// Printed values of fields tagged secret:"true" are redacted. The mode
+// effective-secrets prints them as loaded, for tools that need them (weft
+// dev pointing a service at Toxiproxy); it is not for showing to people
+// or agents.
 func Args(args []string) Option { return func(l *loader) { l.args = args } }
 
 // Output sets where --print-config writes (default os.Stdout).
@@ -104,13 +110,13 @@ func Load(dst any, opts ...Option) error {
 		return err
 	}
 	switch l.print {
-	case "", "effective":
+	case "", "effective", "effective-secrets":
 	case "defaults":
 		return l.emit(defaultsYAML(root.Type(), fields, l.envPrefix))
 	case "schema":
 		return l.emit(Schema(dst))
 	default:
-		return fmt.Errorf("config: unknown --print-config mode %q, want defaults|effective|schema (WEFT1003)", l.print)
+		return fmt.Errorf("config: unknown --print-config mode %q, want defaults|effective|effective-secrets|schema (WEFT1003)", l.print)
 	}
 	if err := l.fill(root, fields); err != nil {
 		return err
@@ -118,8 +124,11 @@ func Load(dst any, opts ...Option) error {
 	if err := validate(root, fields); err != nil {
 		return err
 	}
-	if l.print == "effective" {
-		return l.emit(printYAML(root, fields, l.sources, l.envPrefix))
+	switch l.print {
+	case "effective":
+		return l.emit(printYAML(root, fields, comments{sources: l.sources}))
+	case "effective-secrets":
+		return l.emit(printYAML(root, revealed(fields), comments{sources: l.sources}))
 	}
 	return nil
 }
@@ -144,7 +153,7 @@ func defaultsYAML(t reflect.Type, fields []field, envPrefix string) ([]byte, err
 	if err := ApplyDefaults(fresh.Interface()); err != nil {
 		return nil, err
 	}
-	return printYAML(fresh.Elem(), fields, nil, envPrefix)
+	return printYAML(fresh.Elem(), fields, comments{envPrefix: envPrefix})
 }
 
 // ApplyDefaults sets every field that has a default tag. dst must be a

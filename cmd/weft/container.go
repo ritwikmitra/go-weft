@@ -74,7 +74,7 @@ func devUp(g *globals, o *devOpts) (devStatus, error) {
 	case "absent":
 		g.progressf("==> starting %s (%s)\n", lgtmContainer, o.image)
 		if _, err := run(".", !g.json, rt, "run", "-d", "--name", lgtmContainer,
-			"-p", "3000:3000", "-p", "4317:4317", "-p", "4318:4318", o.image); err != nil {
+			"-p", localPort("3000"), "-p", localPort("4317"), "-p", localPort("4318"), o.image); err != nil {
 			return devStatus{}, fmt.Errorf("%w (WEFT1403)", err)
 		}
 	}
@@ -84,6 +84,9 @@ func devUp(g *globals, o *devOpts) (devStatus, error) {
 	}
 	st := devState(rt, o.image)
 	deps := serviceDeps(".")
+	if err := ensureNetwork(rt); err != nil {
+		return st, err
+	}
 	if st.Deps, err = o.startDeps(g, rt, deps); err != nil || !o.toxiproxy {
 		return st, err
 	}

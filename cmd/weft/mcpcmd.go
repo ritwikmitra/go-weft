@@ -108,6 +108,9 @@ func toolResult(out any, err error) *sdk.CallToolResult {
 // output. A command that fails after printing JSON returns that JSON too,
 // so the agent sees the findings.
 func (s *mcpServer) weft(ctx context.Context, dir string, args ...string) (json.RawMessage, error) {
+	if err := checkToolDir(dir); err != nil {
+		return nil, err
+	}
 	cmd := exec.CommandContext(ctx, s.exe, append([]string{"-C", dir, "--json"}, args...)...) //nolint:gosec // this binary
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

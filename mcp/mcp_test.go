@@ -3,6 +3,8 @@ package mcp_test
 import (
 	"context"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -27,10 +29,12 @@ func greet(_ context.Context, in *structpb.Struct) (*wrapperspb.StringValue, err
 
 func TestToolCallThroughMiddleware(t *testing.T) {
 	var kinds []transport.Kind
+	var auth []string
 	seen := func(next weft.Handler) weft.Handler {
 		return func(ctx context.Context, req any) (any, error) {
 			tr, _ := transport.FromServerContext(ctx)
 			kinds = append(kinds, tr.Kind())
+			auth = append(auth, tr.RequestHeader().Get("Authorization"))
 			return next(ctx, req)
 		}
 	}
@@ -47,7 +51,9 @@ func TestToolCallThroughMiddleware(t *testing.T) {
 	defer func() { _ = srv.Stop(context.Background()) }()
 
 	ctx := context.Background()
-	cs, err := sdk.NewClient(&sdk.Implementation{Name: "t"}, nil).Connect(ctx, &sdk.StreamableClientTransport{Endpoint: "http://" + lis.Addr().String() + "/mcp"}, nil)
+	client := &http.Client{Transport: bearer{"Bearer t0ken"}}
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "t"}, nil).Connect(ctx,
+		&sdk.StreamableClientTransport{Endpoint: "http://" + lis.Addr().String() + "/mcp", HTTPClient: client}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +71,28 @@ func TestToolCallThroughMiddleware(t *testing.T) {
 	if res, text := call(map[string]any{}); !res.IsError || !strings.Contains(text, `"reason":"NAME_REQUIRED"`) {
 		t.Fatalf("%v %s", res.IsError, text)
 	}
-	if len(kinds) != 2 || kinds[0] != transport.KindMCP {
-		t.Fatalf("middleware saw %v", kinds)
+	if len(kinds) != 2 || kinds[0] != transport.KindMCP || auth[0] != "Bearer t0ken" {
+		t.Fatalf("middleware saw kinds %v, Authorization %q", kinds, auth)
+	}
+}
+
+// bearer adds an Authorization header to every request.
+type bearer struct{ value string }
+
+func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", b.value)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+func TestCrossOriginRequestRefused(t *testing.T) {
+	h := mcp.NewServer(mcp.Config{}, nil).Handler()
+	r := httptest.NewRequest(http.MethodPost, "http://svc:9092/mcp", strings.NewReader(`{}`))
+	r.Header.Set("Origin", "https://evil.example")
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin POST: status %d, want 403", w.Code)
 	}
 }

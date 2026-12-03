@@ -110,7 +110,7 @@ func (o *devOpts) startDeps(g *globals, rt string, deps []devDep) ([]depStatus, 
 			}
 		case "absent":
 			g.progressf("==> starting %s (%s)\n", d.Container, d.Image)
-			args := append([]string{"run", "-d", "--name", d.Container, "-p", d.Port + ":" + d.Port}, d.Run...)
+			args := append([]string{"run", "-d", "--name", d.Container, "--network", devNetwork, "-p", localPort(d.Port)}, d.Run...)
 			if _, err := run(".", !g.json, rt, append(append(args, d.Image), d.Cmd...)...); err != nil {
 				return out, fmt.Errorf("%w (WEFT1403)", err)
 			}

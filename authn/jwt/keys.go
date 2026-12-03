@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	neturl "net/url"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -119,7 +121,32 @@ func discover(ctx context.Context, client *http.Client, issuer string) (string, 
 	case doc.JWKSURI == "":
 		return "", errors.New("discovery: " + url + " has no jwks_uri")
 	}
+	if err := requireHTTPS(doc.JWKSURI); err != nil {
+		return "", fmt.Errorf("discovery: %s: %w", url, err)
+	}
 	return doc.JWKSURI, nil
+}
+
+// requireHTTPS refuses a key or discovery URL that is not https, unless it
+// points at this machine (a local issuer in development and tests): keys
+// fetched in the clear could be replaced on the way, and with them any
+// token accepted. An empty URL is not set and passes.
+func requireHTTPS(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := neturl.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("%q is not a URL: %w", raw, err)
+	}
+	if u.Scheme == "https" {
+		return nil
+	}
+	host := u.Hostname()
+	if ip := net.ParseIP(host); u.Scheme == "http" && (host == "localhost" || (ip != nil && ip.IsLoopback())) {
+		return nil
+	}
+	return fmt.Errorf("%q must use https", raw)
 }
 
 // keySetOptions pick the key by the token's kid when it has one, and take

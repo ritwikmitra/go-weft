@@ -136,16 +136,21 @@ func (d *serviceData) replaceWeft(target, checkout string) error {
 	return nil
 }
 
-// realPath resolves symlinks in p, or in its parent when p does not
-// exist yet; it returns p unchanged when neither resolves.
+// realPath returns p absolute with symbolic links resolved; a path that
+// does not exist yet resolves through its nearest existing parent.
 func realPath(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	if r, err := filepath.EvalSymlinks(abs); err == nil {
 		return r
 	}
-	if r, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
-		return filepath.Join(r, filepath.Base(p))
+	parent := filepath.Dir(abs)
+	if parent == abs {
+		return abs
 	}
-	return p
+	return filepath.Join(realPath(parent), filepath.Base(abs))
 }
 
 // setupSteps are the steps that make the rendered service at target build:

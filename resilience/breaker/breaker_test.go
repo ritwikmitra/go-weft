@@ -126,3 +126,18 @@ func TestFailureCodes(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkAllowRecord is the cost the breaker adds to every healthy call.
+func BenchmarkAllowRecord(b *testing.B) {
+	br := New("db", cfg())
+	b.ReportAllocs()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			if err := br.Allow(); err != nil {
+				b.Error(err)
+				return
+			}
+			br.Record(nil)
+		}
+	})
+}

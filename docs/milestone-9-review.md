@@ -60,7 +60,9 @@ golang-jwt is fastest: 10-15% on public-key signatures, where the cryptography d
 
 **New dependencies, checked for maintenance:** protovalidate v1.4.1 (Nov 2026), jwx v3.5.1 (Dec 2026), client_golang v1.25.0 and the OTel Prometheus exporter v0.69.0 (Oct 2026), OpenFeature go-sdk v1.20.0 (Oct 2026), testcontainers-go v0.45.0 (Nov 2026), cert-manager v1.21.3 (Oct 2026), Toxiproxy 2.13.0 (Oct 2026), air v1.67.4 (Aug 2026). Two are old: **redis_rate v10.0.1 (April 2023)**, which is one Lua script on a current go-redis, and the CloudEvents SDK v2.16.2 (Sept 2025), which pulls in `json-iterator/go` (no release since 2021). air pulls in Hugo's modules, but only into `tools/air.mod`, never a service.
 
-**Still open:** 3 (`--with` for more adapters), 5 (benchstat in weft's CI), 6 (`weft chaos`), 8 (lint analyzers), 9 (k6), 10 (`Warm(keys)`), 11 (Cilium mutual authentication), 14 (in-process cron, dropped), 16 (out of scope). Possible next for validation: the rules' limits in the OpenAPI and MCP schemas.
+**Done after the milestone:** 5 (`scripts/bench-gate.sh` gates pull requests in weft's own CI) and 10 (`Cache.Warm` and `Cache.Warmer`; zstd and per-tier spans still wait for a service that needs them).
+
+**Still open:** 3 (`--with` for more adapters), 6 (`weft chaos`), 8 (lint analyzers), 9 (k6), 11 (Cilium mutual authentication), 14 (in-process cron, dropped), 16 (out of scope). Possible next for validation: the rules' limits in the OpenAPI and MCP schemas.
 
 ## 2. Open questions answered
 

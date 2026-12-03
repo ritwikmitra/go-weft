@@ -3,7 +3,7 @@
 // request.
 //
 //	a, err := openfga.Connect(cfg.OpenFGA)
-//	mw = append(mw, authz.Middleware(a, authz.HeaderSubject("x-user-id")))
+//	mw = append(mw, authz.Middleware(a, authn.Subject))
 //
 // By default it checks whether user:<subject> has the can_call relation
 // on operation:<pkg.Service/Method>; an anonymous request is checked as
@@ -29,7 +29,7 @@ type Config struct {
 	URL      string        `yaml:"url" default:"http://localhost:8080" doc:"OpenFGA HTTP API URL."`
 	StoreID  string        `yaml:"store_id" default:"" doc:"Store to check against; required."`
 	ModelID  string        `yaml:"model_id" default:"" doc:"Authorization model ID; empty uses the store's latest model. Pin it in production, so a model change is a deploy."`
-	APIToken string        `yaml:"api_token" default:"" doc:"Pre-shared key, when the server requires one; prefer WEFT_OPENFGA_API_TOKEN from a secret."`
+	APIToken string        `yaml:"api_token" default:"" secret:"true" doc:"Pre-shared key, when the server requires one; prefer WEFT_OPENFGA_API_TOKEN from a secret."`
 	Timeout  time.Duration `yaml:"timeout" default:"250ms" doc:"Time allowed for one check, retries included; a check that takes longer refuses the request (UNAVAILABLE)."`
 }
 

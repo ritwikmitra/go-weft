@@ -30,7 +30,7 @@ import (
 
 // Config is the `redis` section of service.yaml for this tier.
 type Config struct {
-	URL             string        `yaml:"url" default:"redis://localhost:6379/0" doc:"redis:// or rediss:// URL with optional user, password and database; prefer WEFT_REDIS_URL from a secret."`
+	URL             string        `yaml:"url" default:"redis://localhost:6379/0" secret:"true" doc:"redis:// or rediss:// URL with optional user, password and database; prefer WEFT_REDIS_URL from a secret."`
 	ClientCacheTTL  time.Duration `yaml:"client_cache_ttl" default:"1m" doc:"Longest time a value read from Redis is served from this process's memory; Redis invalidates it as soon as the key changes. 0 turns client-side caching off."`
 	ClientCacheSize config.Bytes  `yaml:"client_cache_size" default:"128MiB" doc:"Memory for client-side caching, per connection to each Redis node."`
 }

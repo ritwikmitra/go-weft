@@ -6,15 +6,31 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
 
+// comments chooses each printed key's line comment: the layer that set it
+// (sources, for the effective config) or else its environment variable.
+type comments struct {
+	sources   map[string]string
+	envPrefix string
+}
+
+// revealed returns fields with none marked secret, so they print as is.
+func revealed(fields []field) []field {
+	out := slices.Clone(fields)
+	for i := range out {
+		out[i].Secret = false
+	}
+	return out
+}
+
 // printYAML renders the config as YAML. Each key carries its doc as a head
-// comment, and a line comment with either its environment variable (when
-// sources is nil) or the layer that set it.
-func printYAML(root reflect.Value, fields []field, sources map[string]string, envPrefix string) ([]byte, error) {
+// comment and the line comment c chooses; secret fields are redacted.
+func printYAML(root reflect.Value, fields []field, c comments) ([]byte, error) {
 	doc := &yaml.Node{Kind: yaml.MappingNode}
 	for _, f := range fields {
 		parent := doc
@@ -23,14 +39,18 @@ func printYAML(root reflect.Value, fields []field, sources map[string]string, en
 			parent = child(parent, p)
 		}
 		val := &yaml.Node{}
-		if err := val.Encode(f.value(root).Interface()); err != nil {
+		v := f.value(root).Interface()
+		if s, ok := v.(string); ok && f.Secret {
+			v = redact(s)
+		}
+		if err := val.Encode(v); err != nil {
 			return nil, fmt.Errorf("config: encode %s: %w", f.Key, err)
 		}
 		key := &yaml.Node{Kind: yaml.ScalarNode, Value: parts[len(parts)-1], HeadComment: f.Doc}
-		if sources == nil {
-			val.LineComment = "env " + envName(envPrefix, f)
+		if c.sources == nil {
+			val.LineComment = "env " + envName(c.envPrefix, f)
 		} else {
-			src := sources[f.Key]
+			src := c.sources[f.Key]
 			if src == "" {
 				src = "zero value"
 			}

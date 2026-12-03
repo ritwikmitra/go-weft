@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"net"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ type Config struct {
 	Addr             string        `yaml:"addr" default:":9090" doc:"Listen address."`
 	MaxRecvMsg       config.Bytes  `yaml:"max_recv_msg" default:"4MiB" doc:"Maximum inbound message size."`
 	MaxSendMsg       config.Bytes  `yaml:"max_send_msg" default:"4MiB" doc:"Maximum outbound message size."`
+	MaxHeaderList    config.Bytes  `yaml:"max_header_list" default:"1MiB" doc:"Maximum size of a request's metadata (headers), as for HTTP; grpc-go's own default is 16MiB."`
 	Keepalive        time.Duration `yaml:"keepalive" default:"30s" doc:"Ping idle clients after this long."`
 	KeepaliveTimeout time.Duration `yaml:"keepalive_timeout" default:"10s" doc:"Close the connection if a ping is not answered in this time."`
 	MaxConnectionAge time.Duration `yaml:"max_connection_age" default:"0s" doc:"Close connections after this age so clients rebalance; 0 disables."`
@@ -84,6 +86,9 @@ func NewServer(cfg Config, opts ...Option) *Server {
 		}),
 		ggrpc.ChainUnaryInterceptor(s.unary),
 		ggrpc.ChainStreamInterceptor(s.stream),
+	}
+	if cfg.MaxHeaderList > 0 {
+		gopts = append(gopts, ggrpc.MaxHeaderListSize(uint32(min(cfg.MaxHeaderList, math.MaxUint32))))
 	}
 	s.Server = ggrpc.NewServer(append(gopts, s.extra...)...)
 	healthpb.RegisterHealthServer(s.Server, s.health)

@@ -22,7 +22,7 @@ import (
 
 // Config is the `redis` section of service.yaml.
 type Config struct {
-	URL string `yaml:"url" default:"redis://localhost:6379/0" doc:"redis:// or rediss:// URL with optional user, password and database; prefer WEFT_REDIS_URL from a secret."`
+	URL string `yaml:"url" default:"redis://localhost:6379/0" secret:"true" doc:"redis:// or rediss:// URL with optional user, password and database; prefer WEFT_REDIS_URL from a secret."`
 }
 
 // Client is a cache.L2, cache.Leaser and cache.Broadcaster on Redis.

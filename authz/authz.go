@@ -3,7 +3,10 @@
 // weft/authz/openfga or weft/authz/opa, or your own.
 //
 //	enforcer, err := casbin.New(e)
-//	mw = append(mw, authz.Middleware(enforcer, authz.HeaderSubject("x-user-id")))
+//	mw = append(mw, authn.Middleware(verifier), authz.Middleware(enforcer, authn.Subject))
+//
+// authn.Subject is the caller authn.Middleware verified, so it must run
+// first. HeaderSubject is for a caller the ingress gateway verified.
 //
 // The mesh proves which workload is calling (mTLS); authz decides what the
 // end user may do. Put the middleware after logging and recovery, so
@@ -46,7 +49,9 @@ type Subject func(ctx context.Context) (string, bool)
 // HeaderSubject reads the caller from a request header, such as one the
 // ingress gateway sets from a verified JWT claim (Istio's
 // RequestAuthentication outputClaimToHeaders). Only trust a header that
-// the gateway overwrites: a client could otherwise send it itself.
+// the gateway overwrites: a client could otherwise send it itself, and so
+// could any mesh caller that does not come through the gateway. Prefer
+// authn.Subject, which the service verifies itself.
 func HeaderSubject(name string) Subject {
 	return func(ctx context.Context) (string, bool) {
 		tr, ok := transport.FromServerContext(ctx)

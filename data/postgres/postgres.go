@@ -27,7 +27,7 @@ import (
 
 // Config is the `postgres` section of service.yaml.
 type Config struct {
-	URL             string        `yaml:"url" default:"postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" doc:"Connection URL; prefer WEFT_POSTGRES_URL from a secret over the file."`
+	URL             string        `yaml:"url" default:"postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" secret:"true" doc:"Connection URL; prefer WEFT_POSTGRES_URL from a secret over the file."`
 	MaxConns        int32         `yaml:"max_conns" default:"0" doc:"Pool size; 0 means pgx's default, the larger of 4 and the CPU count."`
 	MinConns        int32         `yaml:"min_conns" default:"2" doc:"Connections kept open when idle; Warm opens them before the service reports ready."`
 	MaxConnLifetime time.Duration `yaml:"max_conn_lifetime" default:"1h" doc:"Connections are replaced after this long."`

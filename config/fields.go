@@ -21,6 +21,7 @@ type field struct {
 	Doc        string
 	Enum       []string
 	Required   bool
+	Secret     bool // printed redacted (secret:"true")
 	Env        string
 }
 
@@ -77,6 +78,7 @@ func walk(t reflect.Type) ([]field, error) {
 				f.Enum = strings.Split(e, ",")
 			}
 			f.Required = sf.Tag.Get("required") == "true"
+			f.Secret = sf.Tag.Get("secret") == "true"
 			out = append(out, f)
 		}
 		return nil

@@ -2,7 +2,7 @@
 // Open Policy Agent library, in process: no sidecar and no network hop.
 //
 //	a, err := opa.New(ctx, "data.weft.authz.allow", rego.Module("authz.rego", policy))
-//	mw = append(mw, authz.Middleware(a, authz.HeaderSubject("x-user-id")))
+//	mw = append(mw, authz.Middleware(a, authn.Subject))
 //
 // The policy sees input.subject and input.operation:
 //

@@ -27,7 +27,8 @@ import (
 
 // Config is the `mcp` section of service.yaml.
 type Config struct {
-	Addr string `yaml:"addr" default:":9092" doc:"Listen address of the MCP endpoint (streamable HTTP at /mcp). Expose it like any API: only to allowed callers."`
+	Addr           string        `yaml:"addr" default:":9092" doc:"Listen address of the MCP endpoint (streamable HTTP at /mcp). Expose it like any API: only to allowed callers."`
+	SessionTimeout time.Duration `yaml:"session_timeout" default:"10m" doc:"Close an agent's session after this long without a request, so abandoned sessions do not pile up in memory; 0 keeps them until the agent closes them."`
 }
 
 // Tool is one RPC exposed as an MCP tool. Generated code fills it in.
@@ -85,14 +86,19 @@ func NewServer(cfg Config, tools []Tool, opts ...Option) *Server {
 }
 
 // Handler returns the MCP endpoint as an http.Handler, for mounting it on
-// another server.
+// another server. Requests a browser sends from another origin are refused
+// (403), so a web page cannot call tools with a user's network access, and
+// idle sessions close after session_timeout. Request bodies are capped by
+// the SDK (DefaultMaxRequestBodyBytes).
 func (s *Server) Handler() http.Handler {
 	mcpServer := sdk.NewServer(&s.impl, nil)
 	for _, t := range s.tools {
 		mcpServer.AddTool(t.sdkTool(), s.call(t))
 	}
+	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return mcpServer },
+		&sdk.StreamableHTTPOptions{SessionTimeout: s.cfg.SessionTimeout})
 	mux := http.NewServeMux()
-	mux.Handle("/mcp", sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return mcpServer }, nil))
+	mux.Handle("/mcp", http.NewCrossOriginProtection().Handler(h))
 	return mux
 }
 
@@ -107,7 +113,8 @@ func (s *Server) Start(context.Context) error {
 			return weft.Wrap(err, weft.CodeUnavailable, "LISTEN_FAILED", "weft/mcp: listen "+s.cfg.Addr+" (WEFT1101)")
 		}
 	}
-	s.srv = &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	// No WriteTimeout: a session's event stream stays open while it is used.
+	s.srv = &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	close(s.started)
 	s.logger.Info("mcp server listening", slog.String("addr", lis.Addr().String()), slog.Int("tools", len(s.tools)))
 	if err := s.srv.Serve(lis); !errors.Is(err, http.ErrServerClosed) {

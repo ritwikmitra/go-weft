@@ -16,8 +16,9 @@ type Entry struct {
 	Fix   string `json:"fix"`
 }
 
-// entries is every code: the framework's and the adapters'.
-var entries = join(frameworkEntries, adapterEntries)
+// entries is every code: the framework's, the data packages' and the
+// adapters'.
+var entries = join(frameworkEntries, dataEntries, adapterEntries)
 
 // join merges tables whose codes do not overlap (catalog_test checks).
 func join(tables ...map[string]Entry) map[string]Entry {

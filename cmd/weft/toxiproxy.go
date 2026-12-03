@@ -34,16 +34,20 @@ func proxyPort(d devDep) string {
 }
 
 // startToxiproxy runs the Toxiproxy container, publishing its API and a
-// port per proxied dependency, and creates the proxies. Upstreams are the
-// dependencies' published ports on the host (host.docker.internal).
+// port per proxied dependency on this machine only, and creates the
+// proxies. Upstreams are the dependencies' containers, reached by name on
+// the weft-dev network.
 func (o *devOpts) startToxiproxy(g *globals, rt string, deps []devDep) error {
-	args := []string{"run", "-d", "--name", toxiproxyContainer, "--add-host", "host.docker.internal:host-gateway", "-p", "8474:8474"}
+	args := []string{"run", "-d", "--name", toxiproxyContainer, "--network", devNetwork, "-p", localPort("8474")}
 	for _, d := range deps {
 		if proxied(d) {
-			args = append(args, "-p", proxyPort(d)+":"+proxyPort(d))
+			args = append(args, "-p", localPort(proxyPort(d)))
+			if err := joinNetwork(rt, d.Container); err != nil {
+				return err
+			}
 		}
 	}
-	if err := o.ensureContainer(g, rt, toxiproxyContainer, append(args, toxiproxyImage)); err != nil {
+	if err := o.ensureToxiproxy(g, rt, append(args, toxiproxyImage)); err != nil {
 		return err
 	}
 	if err := waitHTTP(toxiproxyAPI+"/version", o.wait); err != nil {
@@ -55,22 +59,22 @@ func (o *devOpts) startToxiproxy(g *globals, rt string, deps []devDep) error {
 			proxies = append(proxies, map[string]any{
 				"name": d.Name, "enabled": true,
 				"listen":   "0.0.0.0:" + proxyPort(d),
-				"upstream": "host.docker.internal:" + d.Port,
+				"upstream": d.Container + ":" + d.Port,
 			})
 		}
 	}
 	return toxiproxySend(http.MethodPost, "/populate", proxies)
 }
 
-// ensureContainer starts the container name, creating it with runArgs
-// when it does not exist.
-func (o *devOpts) ensureContainer(g *globals, rt, name string, runArgs []string) error {
-	switch containerState(rt, name) {
+// ensureToxiproxy starts the Toxiproxy container, creating it with
+// runArgs when it does not exist.
+func (o *devOpts) ensureToxiproxy(g *globals, rt string, runArgs []string) error {
+	switch containerState(rt, toxiproxyContainer) {
 	case "stopped":
-		_, err := run(".", false, rt, "start", name)
+		_, err := run(".", false, rt, "start", toxiproxyContainer)
 		return err
 	case "absent":
-		g.progressf("==> starting %s\n", name)
+		g.progressf("==> starting %s\n", toxiproxyContainer)
 		if _, err := run(".", !g.json, rt, runArgs...); err != nil {
 			return fmt.Errorf("%w (WEFT1403)", err)
 		}

@@ -1,0 +1,8 @@
+# Modules scripts/bench.sh and scripts/bench-gate.sh benchmark.
+.
+protohttp
+transport/grpc
+otel
+codec/sonic
+codec/vtproto
+validate/protovalidate

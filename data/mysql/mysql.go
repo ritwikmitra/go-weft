@@ -27,7 +27,7 @@ import (
 
 // Config is the `mysql` section of service.yaml.
 type Config struct {
-	DSN             string        `yaml:"dsn" default:"root:mysql@tcp(localhost:3306)/app" doc:"Data source name (user:password@tcp(host:port)/database?params); prefer WEFT_MYSQL_DSN from a secret over the file. parseTime is always on."`
+	DSN             string        `yaml:"dsn" default:"root:mysql@tcp(localhost:3306)/app" secret:"true" doc:"Data source name (user:password@tcp(host:port)/database?params); prefer WEFT_MYSQL_DSN from a secret over the file. parseTime is always on."`
 	MaxOpenConns    int           `yaml:"max_open_conns" default:"10" doc:"Most connections open at once, in use or idle."`
 	MinConns        int           `yaml:"min_conns" default:"2" doc:"Connections Warm opens before the service reports ready, and the most kept idle."`
 	MaxConnLifetime time.Duration `yaml:"max_conn_lifetime" default:"1h" doc:"Connections are replaced after this long; keep it below the server's wait_timeout."`

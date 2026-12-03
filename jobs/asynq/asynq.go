@@ -29,7 +29,7 @@ import (
 
 // Config is the `jobs` section of service.yaml.
 type Config struct {
-	RedisURL        string                  `yaml:"redis_url" default:"redis://localhost:6379/0" doc:"Redis holding the queues; prefer WEFT_JOBS_REDIS_URL from a secret."`
+	RedisURL        string                  `yaml:"redis_url" default:"redis://localhost:6379/0" secret:"true" doc:"Redis holding the queues; prefer WEFT_JOBS_REDIS_URL from a secret."`
 	Concurrency     int                     `yaml:"concurrency" default:"0" doc:"Tasks run at once in each replica; 0 means the CPU count."`
 	Queues          config.Map[QueueConfig] `yaml:"queues" doc:"Queues this service works, by name; empty means the default queue."`
 	StrictPriority  bool                    `yaml:"strict_priority" default:"false" doc:"Empty higher-priority queues before taking from lower ones, instead of sharing by weight."`

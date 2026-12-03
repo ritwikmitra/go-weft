@@ -1,0 +1,15 @@
+# Weekly pull requests for the SHA-pinned GitHub Actions in workflows/ and
+# for Go modules; weft check and govulncheck run on each.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      go-modules:
+        patterns: ["*"]

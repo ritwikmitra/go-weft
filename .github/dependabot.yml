@@ -1,0 +1,8 @@
+# Keeps the SHA-pinned GitHub Actions current (each pin names its version).
+# Go modules are updated by hand with every release (scripts/release.sh).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

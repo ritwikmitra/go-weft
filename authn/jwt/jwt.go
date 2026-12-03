@@ -35,6 +35,7 @@ type Config struct {
 	JWKSURL            string        `yaml:"jwks_url" doc:"URL of the JSON Web Key Set, instead of discovering it from the issuer."`
 	Audience           []string      `yaml:"audience" doc:"Accepted aud values (this API's identifiers); a token must name at least one. Required: without it any token from the issuer, meant for any API, would pass."`
 	Leeway             time.Duration `yaml:"leeway" default:"30s" doc:"Clock skew tolerated when checking exp, nbf and iat."`
+	AllowNoExpiry      bool          `yaml:"allow_no_expiry" default:"false" doc:"Accept tokens without an exp claim. Off by default: such a token stays valid until the issuer stops publishing its signing key."`
 	SubjectClaim       string        `yaml:"subject_claim" default:"sub" doc:"Claim that identifies the caller (authn.Principal.Subject)."`
 	ScopeClaim         string        `yaml:"scope_claim" default:"scope" doc:"Claim with the granted scopes: a space-separated string (scope) or a list (scp)."`
 	RefreshInterval    time.Duration `yaml:"refresh_interval" default:"15m" doc:"How often the key set is fetched again in the background."`
@@ -44,13 +45,20 @@ type Config struct {
 	VerifiedCacheTTL   time.Duration `yaml:"verified_cache_ttl" default:"1m" doc:"How long a verified token is accepted from the cache (never past its exp). Bounds how long a token signed by a key the issuer removed keeps working."`
 }
 
-// Validate reports a Config that cannot verify tokens safely.
+// Validate reports a Config that cannot verify tokens safely: no key
+// source, no audience, or keys fetched over plain HTTP from anywhere but
+// this machine.
 func (c *Config) Validate() error {
 	switch {
 	case c.Issuer == "" && c.JWKSURL == "":
 		return errors.New("auth: set issuer (for OIDC discovery) or jwks_url (WEFT2403)")
 	case len(c.Audience) == 0:
 		return errors.New("auth.audience is required: name this API's identifier, as tokens carry it in aud (WEFT2403)")
+	}
+	for _, u := range []string{c.Issuer, c.JWKSURL} {
+		if err := requireHTTPS(u); err != nil {
+			return fmt.Errorf("auth: %w (WEFT2403)", err)
+		}
 	}
 	return nil
 }
@@ -132,6 +140,9 @@ func (v *Verifier) parseOptions(ctx context.Context) []jwt.ParseOption {
 		jwt.WithContext(ctx),
 		jwt.WithAcceptableSkew(v.cfg.Leeway),
 		jwt.WithValidator(audienceValidator(v.cfg.Audience)),
+	}
+	if !v.cfg.AllowNoExpiry {
+		opts = append(opts, jwt.WithRequiredClaim(jwt.ExpirationKey))
 	}
 	if v.cfg.Issuer != "" {
 		opts = append(opts, jwt.WithIssuer(v.cfg.Issuer))

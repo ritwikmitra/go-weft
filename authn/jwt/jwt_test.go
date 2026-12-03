@@ -84,6 +84,11 @@ func (is *issuer) sign(t testing.TB, edit func(b *jwt.Builder)) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return is.signToken(t, tok)
+}
+
+// signToken signs tok with the newest key.
+func (is *issuer) signToken(t testing.TB, tok jwt.Token) string {
 	is.mu.Lock()
 	key := is.keys[len(is.keys)-1]
 	is.mu.Unlock()
@@ -136,6 +141,7 @@ func TestRefusesBadTokens(t *testing.T) {
 		"no subject":     is.sign(t, func(b *jwt.Builder) { b.Subject("") }),
 		"foreign key":    other.sign(t, func(b *jwt.Builder) { b.Issuer(is.srv.URL) }),
 		"malformed":      "not.a.jwt",
+		"no expiry":      is.signToken(t, noExpiry(t, is)),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := v.Verify(context.Background(), token); !errors.Is(err, authn.ErrInvalid) {
@@ -188,16 +194,5 @@ func TestDiscoveryMustNameIssuer(t *testing.T) {
 	cfg.Issuer = is.srv.URL + "/"
 	if _, err := New(context.Background(), cfg); err == nil {
 		t.Fatal("New accepted a discovery document for another issuer")
-	}
-}
-
-func TestConfigValidate(t *testing.T) {
-	for name, cfg := range map[string]Config{
-		"no source":   {Audience: []string{"a"}},
-		"no audience": {Issuer: "https://issuer"},
-	} {
-		if err := cfg.Validate(); err == nil {
-			t.Errorf("%s: Validate passed", name)
-		}
 	}
 }

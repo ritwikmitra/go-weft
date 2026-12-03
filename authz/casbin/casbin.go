@@ -4,7 +4,7 @@
 //
 //	e, err := casbin.NewSyncedEnforcer(model, policy) // github.com/casbin/casbin/v3
 //	a, err := weftcasbin.New(e)
-//	mw = append(mw, authz.Middleware(a, authz.HeaderSubject("x-user-id")))
+//	mw = append(mw, authz.Middleware(a, authn.Subject))
 //
 // By default the enforcer is asked Enforce(subject, operation); RBACModel
 // is a model for that request. Use Request to send other values, such as

@@ -116,6 +116,7 @@ func devDownCmd(g *globals, o *devOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			_, _ = run(".", false, rt, "network", "rm", devNetwork) // absent or in use by others: keep it
 			msg := "nothing to remove"
 			if len(removed) > 0 {
 				msg = "removed " + strings.Join(removed, ", ")

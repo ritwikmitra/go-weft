@@ -39,7 +39,7 @@ func (s *Server) call(t Tool) sdk.ToolHandler {
 				return toolError(weft.Errorf(weft.CodeInvalidArgument, "BAD_ARGUMENTS", "%s: %v (WEFT1201)", t.Name, err)), nil
 			}
 		}
-		ctx = transport.NewServerContext(ctx, &mcpTransport{op: t.Operation, req: http.Header{}, reply: http.Header{}})
+		ctx = transport.NewServerContext(ctx, &mcpTransport{op: t.Operation, req: requestHeader(req), reply: http.Header{}})
 		out, err := h(ctx, in)
 		if err != nil {
 			return toolError(err), nil
@@ -54,6 +54,16 @@ func (s *Server) call(t Tool) sdk.ToolHandler {
 		}
 		return res, nil
 	}
+}
+
+// requestHeader is the header of the HTTP request that carried the tool
+// call, so middleware such as authn.Middleware reads its credential the
+// same way as for HTTP and gRPC requests.
+func requestHeader(req *sdk.CallToolRequest) http.Header {
+	if req.Extra == nil || req.Extra.Header == nil {
+		return http.Header{}
+	}
+	return req.Extra.Header
 }
 
 // toolError reports err to the agent as {"code", "reason", "message"}.

@@ -25,7 +25,7 @@ import (
 
 // Config is the `nats` section of service.yaml.
 type Config struct {
-	URL            string        `yaml:"url" default:"nats://localhost:4222" doc:"NATS server URLs, comma-separated."`
+	URL            string        `yaml:"url" default:"nats://localhost:4222" secret:"true" doc:"NATS server URLs, comma-separated."`
 	ConnectTimeout time.Duration `yaml:"connect_timeout" default:"5s" doc:"How long Connect waits for the server."`
 	Stream         string        `yaml:"stream" default:"" doc:"JetStream stream that Connect creates or updates to hold subjects (and their dead-letter subjects); empty leaves streams to operators."`
 	Subjects       []string      `yaml:"subjects" default:"" doc:"Subjects the stream holds, NATS wildcards allowed, e.g. [orders.>]."`

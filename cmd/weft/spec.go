@@ -63,7 +63,8 @@ type serviceSpec struct {
 }
 
 // readServiceSpec returns the effective config of the service in dir, as
-// the service itself loads it from service.yaml and defaults. WEFT_*
+// the service itself loads it from service.yaml and defaults, credentials
+// included (proxiedEnv keeps them in the URLs it rewrites). WEFT_*
 // environment variables are left out so the output does not depend on the
 // shell it runs in. Failures are WEFT1705.
 func readServiceSpec(dir string) (serviceSpec, error) {
@@ -72,14 +73,14 @@ func readServiceSpec(dir string) (serviceSpec, error) {
 	if err != nil {
 		return s, err
 	}
-	cmd := exec.Command("go", "run", main, "--print-config", "effective")
+	cmd := exec.Command("go", "run", main, "--print-config", "effective-secrets")
 	cmd.Dir = dir
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "WEFT_") })
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return s, fmt.Errorf("reading the service config with %s --print-config effective (WEFT1705): %w\n%s", main, err, strings.TrimSpace(stderr.String()))
+		return s, fmt.Errorf("reading the service config with %s --print-config effective-secrets (WEFT1705): %w\n%s", main, err, strings.TrimSpace(stderr.String()))
 	}
 	if err := yaml.Unmarshal(out, &s); err != nil {
 		return s, fmt.Errorf("parsing the effective config (WEFT1705): %w", err)

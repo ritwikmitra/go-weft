@@ -72,6 +72,9 @@ spec:
         app: {{.Name}}
     spec:
       serviceAccountName: {{.Name}}
+      # The service never calls the Kubernetes API, so its pods get no API
+      # token: code execution in the pod does not reach the cluster.
+      automountServiceAccountToken: false
       # app.stop_timeout + app.drain_delay + 5s, so shutdown is never cut short.
       terminationGracePeriodSeconds: {{.Grace}}
       securityContext:
