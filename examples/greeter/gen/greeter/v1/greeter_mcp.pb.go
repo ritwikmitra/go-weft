@@ -23,7 +23,7 @@ func GreeterServiceMCPTools(srv GreeterServiceMCPServer) []mcp.Tool {
 			Name:        "greeter_say_hello",
 			Description: "SayHello greets a person by name.",
 			Operation:   "/greeter.v1.GreeterService/SayHello",
-			InputSchema: "{\"properties\":{\"name\":{\"description\":\"Name of the person to greet.\",\"type\":\"string\"}},\"type\":\"object\"}",
+			InputSchema: "{\"properties\":{\"name\":{\"description\":\"Name of the person to greet.\\n validate.Middleware refuses requests that break these rules with\\n INVALID_ARGUMENT before the handler runs.\",\"type\":\"string\"}},\"type\":\"object\"}",
 			Idempotent:  true,
 			New:         func() proto.Message { return new(SayHelloRequest) },
 			Handler:     protohttp.Handler(srv.SayHello),

@@ -11,6 +11,12 @@ metadata:
     # request rather than each connection (mesh.waypoint).
     istio.io/use-waypoint: waypoint
 {{- end}}
+{{- if and (eq .Provider "cilium") .GRPCPort}}
+  annotations:
+    # Cilium's Envoy balances each gRPC request rather than each
+    # long-lived HTTP/2 connection.
+    service.cilium.io/lb-l7: enabled
+{{- end}}
 spec:
   selector:
     app: {{.Name}}

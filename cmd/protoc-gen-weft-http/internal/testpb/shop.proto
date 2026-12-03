@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package weft.plugin.test.v1;
+
+import "buf/validate/validate.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/ritwikmitra/go-weft/cmd/protoc-gen-weft-http/internal/testpb;testpb";
+
+// ShopService routes one request type to generated checks and two to
+// protovalidate.
+service ShopService {
+  rpc AddItem(AddItemRequest) returns (Empty);
+  rpc SignUp(SignUpRequest) returns (Empty);
+  rpc PlaceOrder(PlaceOrderRequest) returns (Empty);
+}
+
+message Empty {}
+
+// AddItemRequest uses only rules weft generates checks for.
+message AddItemRequest {
+  string sku = 1 [(buf.validate.field).string.pattern = "^[A-Z]{3}-[0-9]+$"];
+  uint32 quantity = 2 [(buf.validate.field).uint32 = {gt: 0, lte: 100}];
+  Address ship_to = 3;
+}
+
+// Address has generated checks, so messages holding it can too.
+message Address {
+  string city = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+// SignUpRequest needs protovalidate: timestamp rules are not generated.
+// Its email rule alone would be.
+message SignUpRequest {
+  string email = 1 [(buf.validate.field).string.email = true];
+  google.protobuf.Timestamp born = 2 [(buf.validate.field).timestamp.lt_now = true];
+}
+
+// PlaceOrderRequest needs protovalidate through the message it holds.
+message PlaceOrderRequest {
+  Contact contact = 1;
+}
+
+// Contact uses a custom CEL rule.
+message Contact {
+  option (buf.validate.message).cel = {
+    id: "phone_or_email"
+    message: "phone or email is required"
+    expression: "this.phone != '' || this.email != ''"
+  };
+  string phone = 1;
+  string email = 2;
+}

@@ -26,6 +26,19 @@ func containerRuntime(want string) (string, error) {
 	return "", fmt.Errorf("no container runtime found: install Docker or Podman (WEFT1403)")
 }
 
+// containerState is "running", "stopped" or, when it does not exist or
+// cannot be inspected, "absent".
+func containerState(rt, name string) string {
+	out, err := exec.Command(rt, "inspect", "--format", "{{.State.Running}}", name).Output() //nolint:gosec // fixed arguments
+	switch {
+	case err != nil:
+		return "absent"
+	case strings.TrimSpace(string(out)) == "true":
+		return "running"
+	}
+	return "stopped"
+}
+
 // devState inspects the stack's container: absent, stopped, or running
 // with its endpoints filled in. Any inspect failure reads as absent.
 func devState(rt, image string) devStatus {
@@ -70,8 +83,15 @@ func devUp(g *globals, o *devOpts) (devStatus, error) {
 		return devStatus{}, fmt.Errorf("telemetry stack not ready after %s (WEFT1403): %w; see `%s logs %s`", o.wait, err, rt, lgtmContainer)
 	}
 	st := devState(rt, o.image)
-	st.Deps, err = o.startDeps(g, rt, serviceDeps("."))
-	return st, err
+	deps := serviceDeps(".")
+	if st.Deps, err = o.startDeps(g, rt, deps); err != nil || !o.toxiproxy {
+		return st, err
+	}
+	if err := o.startToxiproxy(g, rt, deps); err != nil {
+		return st, err
+	}
+	st.Toxiproxy = "running"
+	return st, nil
 }
 
 // waitHTTP polls url once a second until it answers 200 OK, returning the
@@ -109,6 +129,9 @@ func humanDev(st devStatus) string {
 	}
 	for _, d := range st.Deps {
 		fmt.Fprintf(&b, "\n%s: %s %s (%s)", d.Container, d.State, d.Address, d.Image)
+	}
+	if st.Toxiproxy != "" {
+		fmt.Fprintf(&b, "\n%s: %s (API localhost:8474; proxies on each port + %d; `weft dev fault`)", toxiproxyContainer, st.Toxiproxy, proxyPortOffset)
 	}
 	return b.String()
 }

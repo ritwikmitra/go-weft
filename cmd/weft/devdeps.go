@@ -91,14 +91,9 @@ func serviceDeps(dir string) []devDep {
 
 // depState inspects d's container.
 func depState(rt string, d devDep) depStatus {
-	st := depStatus{Name: d.Name, Container: d.Container, Image: d.Image, State: "absent"}
-	out, err := exec.Command(rt, "inspect", "--format", "{{.State.Running}}", d.Container).Output() //nolint:gosec // fixed arguments
-	if err != nil {
-		return st
-	}
-	st.State = "stopped"
-	if strings.TrimSpace(string(out)) == "true" {
-		st.State, st.Address = "running", "localhost:"+d.Port
+	st := depStatus{Name: d.Name, Container: d.Container, Image: d.Image, State: containerState(rt, d.Container)}
+	if st.State == "running" {
+		st.Address = "localhost:" + d.Port
 	}
 	return st
 }

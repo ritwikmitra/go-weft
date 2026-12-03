@@ -1,0 +1,14 @@
+// A message for the codec tests, generated with protoc-gen-go and
+// protoc-gen-go-vtproto by internal/testpb/gen.sh.
+syntax = "proto3";
+
+package weft.codectest.v1;
+
+option go_package = "github.com/ritwikmitra/go-weft/codec/vtproto/internal/testpb";
+
+message User {
+  int64 id = 1;
+  string name = 2;
+  repeated string roles = 3;
+  bytes avatar = 4;
+}

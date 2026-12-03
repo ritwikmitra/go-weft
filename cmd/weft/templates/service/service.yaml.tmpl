@@ -11,10 +11,12 @@ app:
 #   telemetry:
 #     endpoint: otel-collector.observability:4317
 
-# Service mesh (Istio ambient). `weft gen` writes the Namespace, Service,
-# identity and least-privilege policies to deploy/gen/mesh/. Only the
-# services listed in callers may call this one, e.g.
+# Service mesh (Istio ambient by default; provider: linkerd or cilium). `weft
+# gen` writes the Namespace, Service, identity and least-privilege policies
+# to deploy/gen/mesh/. Only the services listed in callers may call this
+# one, e.g.
 #   mesh:
+#     provider: istio-ambient           # match weft platform install --mesh
 #     callers: [web, billing.finance]   # name (same namespace) or name.namespace
 #     gateway:
 #       hosts: [api.example.com]        # expose HTTP through the weft gateway
@@ -56,6 +58,22 @@ pubsub:
 # Topics (and their .dlq topics) are created at startup if missing.
 kafka:
   topics: [{{.Name}}.greeted]
+{{- end}}
+{{- if .With.Auth}}
+
+# Bearer JWTs from this OpenID Connect issuer; keys are discovered from
+# <issuer>/.well-known/openid-configuration and refreshed. Replace both
+# values with your identity provider's issuer and this API's audience.
+auth:
+  issuer: https://issuer.example.com
+  audience: [{{.Name}}]
+{{- end}}
+{{- if .With.Prometheus}}
+
+# /metrics on the admin port for a Prometheus that scrapes pods; turn it
+# off (enabled: false) where an OpenTelemetry collector receives OTLP.
+prometheus:
+  enabled: true
 {{- end}}
 {{- if .With.Redis}}
 

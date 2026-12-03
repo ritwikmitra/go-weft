@@ -7,6 +7,11 @@ linters:
     - misspell
     - nilerr
     - unconvert
+  exclusions:
+    paths:
+      # A verbatim copy of protovalidate's format code, kept unchanged so it
+      # can be refreshed from upstream (see the note at its top).
+      - validate/internal/formats
 formatters:
   enable:
     - gofmt

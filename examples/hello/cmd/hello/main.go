@@ -22,6 +22,7 @@ import (
 	"github.com/ritwikmitra/go-weft/resilience"
 	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
 	whttp "github.com/ritwikmitra/go-weft/transport/http"
+	"github.com/ritwikmitra/go-weft/validate"
 
 	hellov1 "github.com/ritwikmitra/go-weft/examples/hello/gen/hello/v1"
 	"github.com/ritwikmitra/go-weft/examples/hello/internal/conf"
@@ -57,12 +58,14 @@ func run(cfg conf.Config) error {
 	// Order matters: tracing first, so everything below is on the span and
 	// request logs carry its trace ID; recovery and logging next, so
 	// rejections are logged; then load shedding, rate and concurrency limits
-	// and timeouts from the weft.v1 options in the proto.
+	// and timeouts from the weft.v1 options in the proto; then the request against the buf.validate rules in
+	// the proto (`weft gen` generates the checks).
 	mw := []weft.Middleware{
 		tel.Middleware(),
 		middleware.Recovery(logger),
 		middleware.Logging(logger),
 		resilience.Server(cfg.Resilience, resilience.Methods(hellov1.HelloServicePolicies)),
+		validate.Middleware(hellov1.HelloServiceValidation),
 	}
 	svc := handler.NewHelloService(handler.Deps{})
 
@@ -73,12 +76,17 @@ func run(cfg conf.Config) error {
 	hellov1.RegisterHelloServiceServer(grpcSrv, svc)
 
 	checker := health.New()
+	// The admin port serves health, pprof and the API's OpenAPI document
+	// at /openapi.json.
+	adminSrv := admin.NewServer(cfg.Admin, checker, logger)
+	adminSrv.OpenAPI(hellov1.HelloServiceOpenAPI)
+
 	app := weft.New(cfg.App,
 		weft.Logger(logger),
 		weft.Health(checker),
 		// Servers stop in reverse order, so telemetry stops last and flushes
 		// everything the other servers recorded while draining.
-		weft.Servers(tel, admin.NewServer(cfg.Admin, checker, logger), grpcSrv, httpSrv),
+		weft.Servers(tel, adminSrv, grpcSrv, httpSrv),
 	)
 	return app.Run(ctx)
 }

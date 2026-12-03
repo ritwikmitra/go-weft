@@ -1,11 +1,13 @@
 // Package admin serves operational endpoints on a separate port: liveness,
-// readiness and pprof. Keep this port off the public ingress.
+// readiness, pprof and the OpenAPI document. Keep this port off the public
+// ingress.
 package admin
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -56,6 +58,15 @@ func NewServer(cfg Config, h *health.Checker, logger *slog.Logger) *Server {
 
 // Handle adds an endpoint, for example a metrics handler.
 func (s *Server) Handle(pattern string, h http.Handler) { s.mux.Handle(pattern, h) }
+
+// OpenAPI serves doc, an OpenAPI document such as the generated
+// <Service>OpenAPI constant, at GET /openapi.json.
+func (s *Server) OpenAPI(doc string) {
+	s.mux.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, doc)
+	})
+}
 
 // ServeHTTP lets the server be used with httptest.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }

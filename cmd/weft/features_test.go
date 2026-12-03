@@ -15,8 +15,8 @@ func TestParseFeatures(t *testing.T) {
 	if err != nil || !f.Postgres || !f.NATS || !f.Redis || f.Kafka || !f.Outbox() {
 		t.Fatalf("%+v %v", f, err)
 	}
-	if !slices.Equal(f.Names(), []string{"postgres", "nats", "redis"}) {
-		t.Fatalf("names %v", f.Names())
+	if !slices.Equal(f.Names(), []string{"postgres", "nats", "redis"}) || !slices.Equal(f.Containers(), f.Names()) {
+		t.Fatalf("names %v, containers %v", f.Names(), f.Containers())
 	}
 	for _, bad := range [][]string{{"mysql"}, {"nats", "kafka"}} {
 		if _, err := parseFeatures(bad); err == nil {
@@ -82,5 +82,36 @@ func TestRenderFeatures(t *testing.T) {
 	_, kafka := renderWith(t, "kafka")
 	if slices.Contains(kafka, "db/migrations/00001_greetings.sql") || !slices.Contains(kafka, "internal/handler/events.go") {
 		t.Errorf("kafka only: %v", kafka)
+	}
+}
+
+func TestRenderAddonFeatures(t *testing.T) {
+	f, err := parseFeatures([]string{"auth", "prometheus"})
+	if err != nil || len(f.Containers()) != 0 {
+		t.Fatalf("%+v %v: containers %v", f, err, f.Containers())
+	}
+	if mods := f.Modules(); !slices.Contains(mods, "authn/jwt") || !slices.Contains(mods, "otel/prometheus") {
+		t.Fatalf("modules %v", mods)
+	}
+	dir, _ := renderWith(t, "auth", "prometheus")
+	checks := map[string][]string{
+		"cmd/greeter/main.go":          {"authn.Middleware(verifier", "validate.Middleware(greeterv1.GreeterServiceValidation)", "prom.Mount(adminSrv)", "adminSrv.OpenAPI(greeterv1.GreeterServiceOpenAPI)", "weftotel.WithMetricReader(prom.Reader())"},
+		"internal/conf/conf.go":        {"weftjwt.Config", "weftprom.Config"},
+		"buf.yaml":                     {"buf.build/bufbuild/protovalidate"},
+		"api/greeter/v1/greeter.proto": {`import "buf/validate/validate.proto";`, "min_len: 1"},
+		"service.yaml":                 {"audience: [greeter]", "prometheus:"},
+	}
+	for file, wants := range checks {
+		b, _ := os.ReadFile(filepath.Join(dir, file))
+		for _, want := range wants {
+			if !strings.Contains(string(b), want) {
+				t.Errorf("%s lacks %q", file, want)
+			}
+		}
+	}
+	plain, _ := renderWith(t)
+	main, _ := os.ReadFile(filepath.Join(plain, "cmd/greeter/main.go"))
+	if !strings.Contains(string(main), "adminSrv.OpenAPI(") || !strings.Contains(string(main), "validate.Middleware(") || strings.Contains(string(main), "authn") {
+		t.Error("a plain service should serve OpenAPI, validate requests and have no authentication")
 	}
 }

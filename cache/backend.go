@@ -47,6 +47,14 @@ type Broadcaster interface {
 	Subscribe(channel string, fn func(msg []byte)) (stop func(), err error)
 }
 
+// Filter rejects keys that certainly do not exist before they reach L2
+// or the source (cache penetration). weft/cache/bloom provides one. It
+// may report a key that does not exist (a false positive), never the
+// reverse, so every key the source has must have been added to it.
+type Filter interface {
+	MayContain(key string) bool
+}
+
 // Codec turns values into bytes for the L2 tier.
 type Codec[V any] interface {
 	Marshal(V) ([]byte, error)
@@ -80,6 +88,7 @@ const (
 	EventLeaseWait    Event = "lease_wait"     // waited for another replica's load
 	EventStaleOnError Event = "stale_on_error" // source failed, old value served
 	EventL2Error      Event = "l2_error"       // L2 failed or its breaker is open
+	EventFiltered     Event = "filtered"       // rejected by the Filter as not existing
 )
 
 // Observer receives a cache's events and source load times; weft/otel

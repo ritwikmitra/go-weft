@@ -46,8 +46,17 @@ type serviceSpec struct {
 		Driver string `yaml:"driver"`
 	} `yaml:"pubsub"`
 	NATS struct {
+		URL    string `yaml:"url"`
 		Stream string `yaml:"stream"`
 	} `yaml:"nats"`
+	// Postgres and Redis give `weft dev run --toxiproxy` the URLs to
+	// route through Toxiproxy.
+	Postgres struct {
+		URL string `yaml:"url"`
+	} `yaml:"postgres"`
+	Redis struct {
+		URL string `yaml:"url"`
+	} `yaml:"redis"`
 	Kafka struct {
 		Brokers []string `yaml:"brokers"`
 	} `yaml:"kafka"`

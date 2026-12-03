@@ -15,6 +15,10 @@ import (
 
 	"github.com/ritwikmitra/go-weft"
 	"github.com/ritwikmitra/go-weft/admin"
+{{- if .With.Auth}}
+	"github.com/ritwikmitra/go-weft/authn"
+	weftjwt "github.com/ritwikmitra/go-weft/authn/jwt"
+{{- end}}
 	"github.com/ritwikmitra/go-weft/config"
 	"github.com/ritwikmitra/go-weft/health"
 {{- if .With.MCP}}
@@ -23,8 +27,12 @@ import (
 	"github.com/ritwikmitra/go-weft/middleware"
 	"github.com/ritwikmitra/go-weft/resilience"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
+{{- if .With.Prometheus}}
+	weftprom "github.com/ritwikmitra/go-weft/otel/prometheus"
+{{- end}}
 	whttp "github.com/ritwikmitra/go-weft/transport/http"
 	wgrpc "github.com/ritwikmitra/go-weft/transport/grpc"
+	"github.com/ritwikmitra/go-weft/validate"
 
 	{{.GoPkg}}v1 "{{.Module}}/gen/{{.ProtoPkg}}/v1"
 	"{{.Module}}/internal/conf"
@@ -52,20 +60,44 @@ func run(cfg conf.Config) error {
 	// Telemetry first: the logger adds trace IDs to every line and, when
 	// telemetry.endpoint is set, exports logs alongside traces and metrics.
 	base := weft.NewLogger(cfg.App.Log, os.Stdout).With("service", cfg.App.Name)
+{{- if .With.Prometheus}}
+	// prometheus.enabled serves the same metrics on the admin port for a
+	// Prometheus that scrapes pods; OTLP export keeps working alongside.
+	prom, err := weftprom.New(cfg.Prometheus)
+	if err != nil {
+		return err
+	}
+	tel, err := weftotel.New(ctx, cfg.Telemetry, cfg.App, weftotel.WithLogger(base), weftotel.WithMetricReader(prom.Reader()))
+{{- else}}
 	tel, err := weftotel.New(ctx, cfg.Telemetry, cfg.App, weftotel.WithLogger(base))
+{{- end}}
 	if err != nil {
 		return err
 	}
 	logger := slog.New(tel.LogHandler(base.Handler()))
+{{- if .With.Auth}}
+	// Fetches the issuer's keys now, so a service that cannot verify
+	// tokens fails at startup instead of refusing every request.
+	verifier, err := weftjwt.New(ctx, cfg.Auth)
+	if err != nil {
+		return err
+	}
+{{- end}}
 	// Order matters: tracing first, so everything below is on the span and
 	// request logs carry its trace ID; recovery and logging next, so
 	// rejections are logged; then load shedding, rate and concurrency limits
-	// and timeouts from the weft.v1 options in the proto.
+	// and timeouts from the weft.v1 options in the proto;{{if .With.Auth}} then the
+	// caller's token;{{end}} then the request against the buf.validate rules in
+	// the proto (`weft gen` generates the checks).
 	mw := []weft.Middleware{
 		tel.Middleware(),
 		middleware.Recovery(logger),
 		middleware.Logging(logger),
 		resilience.Server(cfg.Resilience, resilience.Methods({{.GoPkg}}v1.{{.Service}}ServicePolicies)),
+{{- if .With.Auth}}
+		authn.Middleware(verifier, authn.Public("/grpc.health.v1.Health/Check")),
+{{- end}}
+		validate.Middleware({{.GoPkg}}v1.{{.Service}}ServiceValidation),
 	}
 {{- if or .With.Postgres .With.PubSub .With.Redis}}
 	slog.SetDefault(logger)
@@ -95,11 +127,21 @@ func run(cfg conf.Config) error {
 	mcpSrv := weftmcp.NewServer(cfg.MCP, {{.GoPkg}}v1.{{.Service}}ServiceMCPTools(svc),
 		weftmcp.Name(cfg.App.Name, cfg.App.Version), weftmcp.Middleware(mw...), weftmcp.Logger(logger))
 {{- end}}
+{{if not (or .With.Postgres .With.PubSub .With.Redis)}}
+	checker := health.New()
+{{- end}}
+	// The admin port serves health, pprof and the API's OpenAPI document
+	// at /openapi.json{{if .With.Prometheus}}, and /metrics{{end}}.
+	adminSrv := admin.NewServer(cfg.Admin, checker, logger)
+	adminSrv.OpenAPI({{.GoPkg}}v1.{{.Service}}ServiceOpenAPI)
+{{- if .With.Prometheus}}
+	prom.Mount(adminSrv)
+{{- end}}
 {{if or .With.Postgres .With.PubSub .With.Redis}}
 	// Servers stop in reverse order: the transports first, then the
 	// infrastructure they use, then telemetry, which flushes everything
 	// recorded while draining.
-	servers := append([]weft.Server{tel, admin.NewServer(cfg.Admin, checker, logger)}, w.servers...)
+	servers := append([]weft.Server{tel, adminSrv{{if .With.Auth}}, verifier{{end}}}, w.servers...)
 	app := weft.New(cfg.App,
 		weft.Logger(logger),
 		weft.Health(checker),
@@ -107,13 +149,12 @@ func run(cfg conf.Config) error {
 		weft.Servers(append(servers, grpcSrv, httpSrv{{if .With.MCP}}, mcpSrv{{end}})...),
 	)
 {{- else}}
-	checker := health.New()
 	app := weft.New(cfg.App,
 		weft.Logger(logger),
 		weft.Health(checker),
 		// Servers stop in reverse order, so telemetry stops last and flushes
 		// everything the other servers recorded while draining.
-		weft.Servers(tel, admin.NewServer(cfg.Admin, checker, logger), grpcSrv, httpSrv{{if .With.MCP}}, mcpSrv{{end}}),
+		weft.Servers(tel, adminSrv{{if .With.Auth}}, verifier{{end}}, grpcSrv, httpSrv{{if .With.MCP}}, mcpSrv{{end}}),
 	)
 {{- end}}
 	return app.Run(ctx)

@@ -56,3 +56,11 @@ func TestEveryCodeIsCatalogued(t *testing.T) {
 		}
 	}
 }
+
+func TestTablesDoNotOverlap(t *testing.T) {
+	for code := range adapterEntries {
+		if _, dup := frameworkEntries[code]; dup {
+			t.Errorf("%s is in both the framework and the adapter tables", code)
+		}
+	}
+}

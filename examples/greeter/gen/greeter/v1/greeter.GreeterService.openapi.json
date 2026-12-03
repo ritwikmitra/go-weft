@@ -1,0 +1,88 @@
+{
+  "components": {
+    "schemas": {
+      "Error": {
+        "properties": {
+          "code": {
+            "description": "gRPC status code name, e.g. NOT_FOUND.",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "reason": {
+            "description": "Stable machine-readable reason; branch on code and reason.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "description": "GreeterService is the greeter API.",
+    "title": "greeter.v1.GreeterService",
+    "version": "v1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/hello/{name}": {
+      "get": {
+        "description": "SayHello greets a person by name.",
+        "operationId": "GreeterService_SayHello",
+        "parameters": [
+          {
+            "description": "Name of the person to greet.\n validate.Middleware refuses requests that break these rules with\n INVALID_ARGUMENT before the handler runs.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "message": {
+                      "description": "Greeting message.",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "tags": [
+          "GreeterService"
+        ]
+      }
+    }
+  }
+}

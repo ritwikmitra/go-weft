@@ -7,12 +7,15 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ritwikmitra/go-weft/mesh"
 )
 
 // platformStatus is the output of `weft platform status`.
 type platformStatus struct {
 	GatewayAPI string        `json:"gateway_api"` // CRD bundle version, or "absent"
-	Istio      []helmRelease `json:"istio"`       // Helm releases in istio-system
+	Mesh       string        `json:"mesh"`        // the provider checked (--mesh)
+	Releases   []helmRelease `json:"releases"`    // the mesh's Helm releases found
 	Gateway    string        `json:"gateway"`     // ready, not ready, or absent
 	Addons     []helmRelease `json:"addons"`      // keda, argo-rollouts, argocd releases found
 	Ready      bool          `json:"ready"`
@@ -27,8 +30,23 @@ type helmRelease struct {
 	Status     string `json:"status"`
 }
 
-// istioReleases are the Helm releases `weft platform install` creates.
-var istioReleases = []string{"istio-base", "istiod", "istio-cni", "ztunnel"}
+// meshRelease is a Helm release `weft platform install` creates.
+type meshRelease struct{ Name, Namespace string }
+
+// meshReleases are the Helm releases of the chosen mesh and its gateway.
+func (o *platformOpts) meshReleases() []meshRelease {
+	switch o.mesh {
+	case mesh.ProviderLinkerd:
+		return []meshRelease{{"cert-manager", certManagerNamespace}, {"linkerd-crds", linkerdNamespace}, {"linkerd-control-plane", linkerdNamespace}, {"eg", envoyGatewayNS}}
+	case mesh.ProviderCilium:
+		return []meshRelease{{"cilium", "kube-system"}}
+	}
+	var out []meshRelease
+	for _, name := range []string{"istio-base", "istiod", "istio-cni", "ztunnel"} {
+		out = append(out, meshRelease{name, istioNamespace})
+	}
+	return out
+}
 
 func platformStatusCmd(g *globals, o *platformOpts) *cobra.Command {
 	return &cobra.Command{
@@ -43,12 +61,12 @@ func platformStatusCmd(g *globals, o *platformOpts) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return g.print(s, humanStatus(s))
+			return g.print(s, humanStatus(s, o.gatewayNamespace()))
 		},
 	}
 }
 
-// status reads the Gateway API CRD version, the Istio Helm releases and
+// status reads the Gateway API CRD version, the mesh's Helm releases and
 // the ingress gateway's Programmed condition. Components that are not
 // installed are reported in Missing, not as errors.
 func (o *platformOpts) status() (platformStatus, error) {
@@ -57,24 +75,46 @@ func (o *platformOpts) status() (platformStatus, error) {
 		`{.metadata.annotations.gateway\.networking\.k8s\.io/bundle-version}`); ok {
 		s.GatewayAPI = v
 	}
-	list := command{Args: []string{"helm", "list", "-n", istioNamespace, "-o", "json"}}
-	if o.context != "" {
-		list.Args = append(list.Args, "--kube-context", o.context)
-	}
-	out, err := execute(list)
+	s.Mesh = o.mesh
+	releases, err := o.releasesIn(o.meshReleases())
 	if err != nil {
 		return s, err
 	}
-	if err := json.Unmarshal([]byte(out), &s.Istio); err != nil {
-		return s, fmt.Errorf("helm list: %w", err)
-	}
-	if v, ok := o.get("gateway/"+gatewayName, `{.status.conditions[?(@.type=="Programmed")].status}`, "-n", gatewayNamespace); ok {
+	s.Releases = releases
+	if v, ok := o.get("gateway/"+gatewayName, `{.status.conditions[?(@.type=="Programmed")].status}`, "-n", o.gatewayNamespace()); ok {
 		s.Gateway = map[bool]string{true: "ready", false: "not ready"}[v == "True"]
 	}
 	s.Addons = o.addonReleases()
-	s.Missing = missingComponents(s)
+	s.Missing = missingComponents(s, o.meshReleases())
 	s.Ready = len(s.Missing) == 0
 	return s, nil
+}
+
+// releasesIn lists the Helm releases in the namespaces of want; a
+// namespace that does not exist has none.
+func (o *platformOpts) releasesIn(want []meshRelease) ([]helmRelease, error) {
+	var all []helmRelease
+	seen := map[string]bool{}
+	for _, r := range want {
+		if seen[r.Namespace] {
+			continue
+		}
+		seen[r.Namespace] = true
+		list := command{Args: []string{"helm", "list", "-n", r.Namespace, "-o", "json"}}
+		if o.context != "" {
+			list.Args = append(list.Args, "--kube-context", o.context)
+		}
+		out, err := execute(list)
+		if err != nil {
+			return nil, err
+		}
+		var rs []helmRelease
+		if err := json.Unmarshal([]byte(out), &rs); err != nil {
+			return nil, fmt.Errorf("helm list: %w", err)
+		}
+		all = append(all, rs...)
+	}
+	return all, nil
 }
 
 // addonReleases returns the Helm releases of the add-ons installed in any
@@ -101,19 +141,20 @@ func (o *platformOpts) get(resource, jsonpath string, extra ...string) (string, 
 	return strings.TrimSpace(out), err == nil
 }
 
-// missingComponents lists what is absent or not ready.
-func missingComponents(s platformStatus) []string {
+// missingComponents lists what is absent or not ready, given the mesh's
+// releases.
+func missingComponents(s platformStatus, want []meshRelease) []string {
 	var missing []string
 	if s.GatewayAPI == "absent" {
 		missing = append(missing, "gateway api crds")
 	}
 	deployed := map[string]bool{}
-	for _, r := range s.Istio {
+	for _, r := range s.Releases {
 		deployed[r.Name] = r.Status == "deployed"
 	}
-	for _, name := range istioReleases {
-		if !deployed[name] {
-			missing = append(missing, name)
+	for _, r := range want {
+		if !deployed[r.Name] {
+			missing = append(missing, r.Name)
 		}
 	}
 	if s.Gateway != "ready" {
@@ -123,10 +164,11 @@ func missingComponents(s platformStatus) []string {
 }
 
 // humanStatus is the text form of a platformStatus.
-func humanStatus(s platformStatus) string {
+func humanStatus(s platformStatus, gatewayNamespace string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Gateway API   %s\n", s.GatewayAPI)
-	for _, r := range s.Istio {
+	fmt.Fprintf(&b, "Mesh          %s\n", s.Mesh)
+	for _, r := range s.Releases {
 		fmt.Fprintf(&b, "%-13s %s %s (%s)\n", r.Name, r.Chart, r.Status, r.AppVersion)
 	}
 	fmt.Fprintf(&b, "Gateway       %s/%s %s\n", gatewayNamespace, gatewayName, s.Gateway)

@@ -26,9 +26,14 @@ func WithSpanProcessor(p sdktrace.SpanProcessor) Option {
 }
 
 // WithMetricReader adds a metric reader. It turns metric recording on even
-// without an endpoint.
+// without an endpoint. A nil reader is ignored, so an optional exporter
+// that is switched off can pass nil.
 func WithMetricReader(r sdkmetric.Reader) Option {
-	return func(o *options) { o.metricReaders = append(o.metricReaders, r) }
+	return func(o *options) {
+		if r != nil {
+			o.metricReaders = append(o.metricReaders, r)
+		}
+	}
 }
 
 // WithLogProcessor adds a log processor. It turns log export on even without

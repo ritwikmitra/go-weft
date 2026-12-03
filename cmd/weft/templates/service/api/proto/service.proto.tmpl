@@ -2,6 +2,7 @@ syntax = "proto3";
 
 package {{.ProtoPkg}}.v1;
 
+import "buf/validate/validate.proto";
 import "google/api/annotations.proto";
 import "weft/v1/options.proto";
 
@@ -27,7 +28,12 @@ service {{.Service}}Service {
 // SayHelloRequest is the request for SayHello.
 message SayHelloRequest {
   // Name of the person to greet.
-  string name = 1;
+  // validate.Middleware refuses requests that break these rules with
+  // INVALID_ARGUMENT before the handler runs.
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
 }
 
 // SayHelloResponse is the response for SayHello.

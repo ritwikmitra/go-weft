@@ -5,6 +5,9 @@ package conf
 import (
 	"github.com/ritwikmitra/go-weft"
 	"github.com/ritwikmitra/go-weft/admin"
+{{- if .With.Auth}}
+	weftjwt "github.com/ritwikmitra/go-weft/authn/jwt"
+{{- end}}
 {{- if .With.Redis}}
 	"github.com/ritwikmitra/go-weft/cache"
 	"github.com/ritwikmitra/go-weft/cache/redis"
@@ -20,6 +23,9 @@ import (
 {{- end}}
 	"github.com/ritwikmitra/go-weft/mesh"
 	weftotel "github.com/ritwikmitra/go-weft/otel"
+{{- if .With.Prometheus}}
+	weftprom "github.com/ritwikmitra/go-weft/otel/prometheus"
+{{- end}}
 {{- if .With.Outbox}}
 	"github.com/ritwikmitra/go-weft/outbox"
 {{- end}}
@@ -71,6 +77,12 @@ type Config struct {
 {{- end}}
 {{- if .With.MCP}}
 	MCP          weftmcp.Config    `yaml:"mcp"`
+{{- end}}
+{{- if .With.Auth}}
+	Auth         weftjwt.Config    `yaml:"auth"`
+{{- end}}
+{{- if .With.Prometheus}}
+	Prometheus   weftprom.Config   `yaml:"prometheus"`
 {{- end}}
 	// Mesh is read by `weft gen`, which writes the Kubernetes and Istio
 	// resources in deploy/gen/mesh/; the service does not use it at run time.

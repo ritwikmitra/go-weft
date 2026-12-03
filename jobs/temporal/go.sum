@@ -1,0 +1,3 @@
+github.com/ritwikmitra/go-weft v0.1.0/go.mod h1:J2ulY8slLw2SWxwRavvmD+4PtqqAsnBoHHIbmJvxYbQ=
+go.temporal.io/sdk v1.52.0 h1:JHkgwaVqDQ07nAQ+lIrwXEnTfcr83hFiJQTJ8av/AzY=
+go.temporal.io/sdk v1.52.0/go.mod h1:7Y12GFTIhBPoejTbjudl2+SLKFn8fXcP0dKGwVqmS14=

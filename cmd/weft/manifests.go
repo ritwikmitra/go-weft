@@ -76,6 +76,9 @@ func manifestSets(dir string, spec serviceSpec) (map[string]map[string][]byte, e
 	if sets["argocd"], err = renderTemplates("templates/argocd", ad, nil); err != nil {
 		return nil, err
 	}
+	if sets["alerts"], err = renderAlerts(ad); err != nil {
+		return nil, err
+	}
 	sets[""] = map[string][]byte{"kustomization.yaml": kustomization([]string{"mesh", "app"}, "")}
 	return sets, nil
 }

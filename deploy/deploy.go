@@ -15,6 +15,8 @@
 //	  rollout:
 //	    strategy: canary                    # Argo Rollouts, SLO-gated
 //	    steps: [10, 50]
+//	  alerts:
+//	    period: 720h                        # burn-rate alerts on the same SLOs
 //	  gitops:
 //	    repo: https://github.com/acme/greeter
 package deploy
@@ -49,6 +51,7 @@ type Config struct {
 	Queues         config.Map[QueueConfig] `yaml:"queues" doc:"Subjects (NATS) or topics (Kafka) whose consumer lag scales the service through KEDA, e.g. {orders.created: {lag: 100}}."`
 	NATSMonitoring string                  `yaml:"nats_monitoring" default:"nats.nats.svc:8222" doc:"NATS monitoring endpoint that KEDA reads consumer lag from."`
 	Rollout        Rollout                 `yaml:"rollout"`
+	Alerts         Alerts                  `yaml:"alerts"`
 	GitOps         GitOps                  `yaml:"gitops"`
 }
 
@@ -97,6 +100,21 @@ type Analysis struct {
 	InitialDelay time.Duration `yaml:"initial_delay" default:"30s" doc:"Time after the canary first gets traffic before checks start, so a cold start is not judged; keep it at least telemetry.metric_interval, as a new pod's first export is not counted. Every second here delays the rollback of a bad release by a second."`
 }
 
+// Alerts configures the burn-rate alerts on the SLOs that rollout
+// defines: success_rate of requests are not server faults, and
+// latency_percentile of them finish within max_latency. They page when the
+// error budget of period burns fast (2% in an hour, 5% in six) and open a
+// ticket when it burns steadily (10% in a day or in three days), as in
+// the Google SRE workbook's multiwindow, multi-burn-rate alerts.
+type Alerts struct {
+	Enabled    bool          `yaml:"enabled" default:"true" doc:"Generate the alerts as a PrometheusRule (deploy/gen/app/alerts.yaml) for the Prometheus Operator."`
+	Period     time.Duration `yaml:"period" default:"720h" doc:"SLO period whose error budget the alerts guard; at least 72h, the longest alert window."`
+	RunbookURL string        `yaml:"runbook_url" default:"" doc:"Runbook linked from each alert's annotations."`
+}
+
+// minAlertPeriod is the longest window the burn-rate alerts look over.
+const minAlertPeriod = 72 * time.Hour
+
 // GitOps describes where Argo CD finds the manifests.
 type GitOps struct {
 	Repo     string `yaml:"repo" default:"" doc:"Git repository Argo CD syncs from; empty means no Argo CD Application is generated."`
@@ -128,7 +146,25 @@ func (c *Config) Validate() error {
 			errs = append(errs, fmt.Errorf("deploy.queues.%s.lag: must be positive", subject))
 		}
 	}
+	if c.Alerts.Enabled {
+		errs = append(errs, c.validateAlerts())
+	}
 	return errors.Join(append(errs, c.Rollout.validate())...)
+}
+
+// validateAlerts checks that the alerts' period and SLOs leave an error
+// budget to burn.
+func (c *Config) validateAlerts() error {
+	r := c.Rollout
+	switch {
+	case c.Alerts.Period < minAlertPeriod:
+		return fmt.Errorf("deploy.alerts.period %s: must be at least %s, the longest alert window", c.Alerts.Period, minAlertPeriod)
+	case r.SuccessRate <= 0 || r.SuccessRate >= 1 || r.LatencyPercentile <= 0 || r.LatencyPercentile >= 1:
+		return fmt.Errorf("deploy.alerts: rollout.success_rate (%g) and latency_percentile (%g) must be between 0 and 1, exclusive, to leave an error budget", r.SuccessRate, r.LatencyPercentile)
+	case r.MaxLatency <= 0:
+		return errors.New("deploy.alerts: rollout.max_latency must be positive")
+	}
+	return nil
 }
 
 // validate checks the canary steps and SLO thresholds.

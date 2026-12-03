@@ -71,3 +71,30 @@ func TestUsesWaypoint(t *testing.T) {
 		}
 	}
 }
+
+func TestProviders(t *testing.T) {
+	cases := []struct {
+		provider             string
+		waypoint, http, grpc bool
+		gatewayNamespace     string
+	}{
+		{mesh.ProviderIstio, true, true, true, "istio-ingress"},
+		{mesh.ProviderLinkerd, false, true, true, "weft-ingress"},
+		{mesh.ProviderCilium, false, true, false, "weft-ingress"},
+	}
+	for _, c := range cases {
+		cfg := mesh.Config{Provider: c.provider, Waypoint: mesh.WaypointAuto}
+		if got := cfg.UsesWaypoint(true); got != c.waypoint {
+			t.Errorf("%s: UsesWaypoint = %v", c.provider, got)
+		}
+		if got := cfg.SplitsEastWest(false, true); got != c.http {
+			t.Errorf("%s: splits HTTP = %v", c.provider, got)
+		}
+		if got := cfg.SplitsEastWest(true, true); got != c.grpc {
+			t.Errorf("%s: splits gRPC = %v", c.provider, got)
+		}
+		if got := cfg.GatewayNamespace(); got != c.gatewayNamespace {
+			t.Errorf("%s: gateway namespace %s", c.provider, got)
+		}
+	}
+}

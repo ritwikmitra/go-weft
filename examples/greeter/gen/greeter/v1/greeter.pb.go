@@ -7,6 +7,7 @@
 package greeterv1
 
 import (
+	_ "buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go/buf/validate"
 	_ "github.com/ritwikmitra/go-weft/protohttp/weftpb"
 	_ "google.golang.org/genproto/googleapis/api/annotations"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
@@ -27,6 +28,8 @@ const (
 type SayHelloRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Name of the person to greet.
+	// validate.Middleware refuses requests that break these rules with
+	// INVALID_ARGUMENT before the handler runs.
 	Name          string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -120,9 +123,9 @@ var File_greeter_v1_greeter_proto protoreflect.FileDescriptor
 const file_greeter_v1_greeter_proto_rawDesc = "" +
 	"\n" +
 	"\x18greeter/v1/greeter.proto\x12\n" +
-	"greeter.v1\x1a\x1cgoogle/api/annotations.proto\x1a\x15weft/v1/options.proto\"%\n" +
-	"\x0fSayHelloRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\",\n" +
+	"greeter.v1\x1a\x1bbuf/validate/validate.proto\x1a\x1cgoogle/api/annotations.proto\x1a\x15weft/v1/options.proto\"0\n" +
+	"\x0fSayHelloRequest\x12\x1d\n" +
+	"\x04name\x18\x01 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18dR\x04name\",\n" +
 	"\x10SayHelloResponse\x12\x18\n" +
 	"\amessage\x18\x01 \x01(\tR\amessage2~\n" +
 	"\x0eGreeterService\x12l\n" +

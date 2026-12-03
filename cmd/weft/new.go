@@ -63,8 +63,8 @@ itself, point --weft-replace at a local checkout instead:
 				}
 			}
 			next := []string{"cd " + d.Name, "go run ./cmd/" + d.Name, "curl localhost:8080/v1/hello/Ada", "weft check"}
-			if d.With != (features{}) {
-				next = slices.Insert(next, 1, "weft dev up   # local "+strings.Join(d.With.Names(), ", "))
+			if len(d.With.Containers()) > 0 {
+				next = slices.Insert(next, 1, "weft dev up   # local "+strings.Join(d.With.Containers(), ", "))
 			}
 			return g.print(map[string]any{"dir": target, "files": files, "steps": steps, "next": next},
 				fmt.Sprintf("Created %s (%d files).\n\nNext:\n  %s", target, len(files), strings.Join(next, "\n  ")))
@@ -125,12 +125,27 @@ func (d *serviceData) replaceWeft(target, checkout string) error {
 	if b, err := os.ReadFile(filepath.Join(root, "go.mod")); err != nil || !bytes.Contains(b, []byte("module "+weftModule+"\n")) {
 		return fmt.Errorf("--weft-replace %s is not a weft checkout (no go.mod for %s)", checkout, weftModule)
 	}
-	d.WeftReplace = relPath(target, root)
+	// Relative paths must be computed between the real directories: with a
+	// symlink in either path (macOS's /var is /private/var), the go command
+	// would resolve them from somewhere else.
+	d.WeftReplace = relPath(realPath(target), realPath(root))
 	// With -modfile, relative replace paths resolve from the module root
 	// (the service directory), not from tools/.
 	d.ToolsWeftReplace = d.WeftReplace
 	d.WeftVersion = "v0.0.0"
 	return nil
+}
+
+// realPath resolves symlinks in p, or in its parent when p does not
+// exist yet; it returns p unchanged when neither resolves.
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	if r, err := filepath.EvalSymlinks(filepath.Dir(p)); err == nil {
+		return filepath.Join(r, filepath.Base(p))
+	}
+	return p
 }
 
 // setupSteps are the steps that make the rendered service at target build:

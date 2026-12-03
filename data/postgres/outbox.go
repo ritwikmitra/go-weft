@@ -44,6 +44,9 @@ func (o *Outbox) Enqueue(ctx context.Context, tx Execer, m pubsub.Message) error
 	if m.ID == "" {
 		m.ID = pubsub.NewID()
 	}
+	if m.Data == nil {
+		m.Data = []byte{} // an empty payload, not SQL NULL
+	}
 	header, err := json.Marshal(m.Header)
 	if err != nil {
 		return err

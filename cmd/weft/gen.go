@@ -12,11 +12,19 @@ import (
 )
 
 func genCmd(g *globals) *cobra.Command {
-	return &cobra.Command{
+	var codeOnly bool
+	c := &cobra.Command{
 		Use:   "gen",
 		Short: "Generate gen/ from the protos and SQL queries, and deploy/gen/ from the mesh and deploy config",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
+			if codeOnly {
+				files, err := generateCode(".", !g.json, "")
+				if err != nil {
+					return err
+				}
+				return g.print(map[string]any{"files": files}, fmt.Sprintf("Generated %d files in gen/.", len(files)))
+			}
 			files, err := generate(".", !g.json, "")
 			if err != nil {
 				return err
@@ -24,6 +32,8 @@ func genCmd(g *globals) *cobra.Command {
 			return g.print(map[string]any{"files": files}, fmt.Sprintf("Generated %d files in gen/ and deploy/gen/.", len(files)))
 		},
 	}
+	c.Flags().BoolVar(&codeOnly, "code-only", false, "generate gen/ only, not deploy/gen/ (as `weft dev run --watch` does on each rebuild)")
+	return c
 }
 
 // generate runs generateCode and then generateManifests, and returns the
@@ -41,13 +51,22 @@ func generate(dir string, stream bool, outBase string) ([]string, error) {
 
 // generateCode generates the Go code in gen/: from the protos (buf, which
 // first empties gen/) and then from the SQL queries (sqlc, when the
-// service has a sqlc.yaml). The service need not build yet.
+// service has a sqlc.yaml). The service need not build yet. Unless
+// writing elsewhere (outBase), it then adds or removes the protovalidate
+// engine in go.mod to match what gen/ imports (syncEngine).
 func generateCode(dir string, stream bool, outBase string) ([]string, error) {
 	files, err := generateProtos(dir, stream, outBase)
 	if err != nil {
 		return nil, err
 	}
 	sql, err := generateSQL(dir, stream, outBase)
+	if err != nil || outBase != "" {
+		return append(files, sql...), err
+	}
+	change, err := syncEngine(dir, stream)
+	if change != "" && stream {
+		fmt.Fprintln(os.Stderr, "validate: "+change)
+	}
 	return append(files, sql...), err
 }
 

@@ -40,9 +40,15 @@ weft explain WEFT1301    # what an error code means and how to fix it
 weft config defaults     # every config key, its default and env var
 go run ./cmd/greeter   # HTTP :8080, gRPC :9090, admin :9091
 weft dev run             # same, with traces, metrics and logs in Grafana (localhost:3000)
-weft dev up              # start Grafana and the local postgres, nats, redis, mcp containers
+weft dev run --watch     # and rebuild and restart on every change (hot reload)
+weft dev up              # start Grafana and the local postgres, nats, redis containers
 weft dev down            # remove the local telemetry stack and infrastructure
+weft dev run --toxiproxy # connect through Toxiproxy, then e.g. `weft dev fault postgres latency`
 ```
+
+The HTTP API's OpenAPI document is generated from the proto with the code and
+served on the admin port at `/openapi.json`; `gen/` also holds it as a file
+for client generators.
 
 ## Telemetry
 
@@ -116,6 +122,24 @@ for a missing key so it is cached as a tombstone. After a write, call
 `Invalidate(ctx, key)`; it reaches every replica. Bump `caches.<name>.version`
 after changing the cached type.
 
+## Validation
+
+Request rules live in the proto as `buf.validate` options
+(`string name = 1 [(buf.validate.field).string.min_len = 1];`; see
+protovalidate's rule reference). `validate.Middleware(GreeterServiceValidation)` checks
+every request before the handler, for HTTP and gRPC alike; a request that breaks
+a rule fails with `INVALID_ARGUMENT` (WEFT2301), its metadata naming each field.
+Handlers can rely on the rules holding and need not re-check them.
+
+`weft gen` generates plain Go checks for presence, lengths, ranges, patterns,
+prefixes, `in` lists, enums, list and map sizes, and the formats (email,
+hostname, IP, URI, uuid, ulid, IP prefixes, host and port, HTTP headers). A
+request type that uses any other rule (custom CEL, timestamps, durations) is
+checked by protovalidate instead: `weft gen` adds `weft/validate/protovalidate` to
+go.mod (about 7 MiB more binary) and lists the type and rule in
+`GreeterServiceValidation.EngineMessages`; it removes the module again when
+no request needs it. Nothing in `main.go` changes either way.
+
 ## MCP tools
 
 Methods with `mcp: true` in their `weft.v1.method` option are served to AI
@@ -126,8 +150,8 @@ run through the same middleware as HTTP and gRPC.
 
 ## Mesh
 
-In Kubernetes the service runs in the Istio ambient mesh (`weft platform
-install` sets up a cluster). Mesh settings are under `mesh:` in `service.yaml`;
+In Kubernetes the service runs in a service mesh: Istio ambient by default,
+or Linkerd or Cilium (`mesh.provider`, matching `weft platform install --mesh`). Mesh settings are under `mesh:` in `service.yaml`;
 `weft gen` turns them into `deploy/gen/mesh/` (`kubectl apply -k deploy/gen/mesh`):
 
 ```yaml
@@ -136,9 +160,11 @@ mesh:
   gateway: {hosts: [api.example.com], paths: [/v1/orders]}   # expose HTTP publicly
 ```
 
-Connections are mutual TLS, and only the listed callers get through. A service
-that serves gRPC goes through its namespace's waypoint (`waypoint: auto`), so
-requests are balanced across pods. The mesh never retries: retries belong to
+Only the listed callers get through; on Istio and Linkerd connections are
+mutual TLS, on Cilium callers are identified by service account and traffic
+between nodes is encrypted with WireGuard. On Istio a service that serves gRPC
+goes through its namespace's waypoint (`waypoint: auto`), so requests are
+balanced across pods; Linkerd's sidecars and Cilium's Envoy balance per request. The mesh never retries: retries belong to
 the client (`resilience.NewClient`), which knows which methods are idempotent.
 
 ## Deploy

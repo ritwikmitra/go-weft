@@ -5,18 +5,39 @@ go 1.26.0
 
 use (
 	.
+	./authn/jwt
+	./authz/casbin
+	./authz/opa
+	./authz/openfga
+	./cache/bloom
 	./cache/natskv
 	./cache/otter
 	./cache/redis
+	./cache/rueidis
 	./cmd/protoc-gen-weft-http
 	./cmd/weft
+	./codec/sonic
+	./codec/vtproto
+	./data/mysql
 	./data/postgres
 	./examples/greeter
 	./examples/hello
+	./flags/openfeature
+	./jobs/asynq
+	./jobs/river
+	./jobs/temporal
+	./log/zap
+	./log/zerolog
 	./mcp
 	./otel
+	./otel/prometheus
 	./protohttp
+	./pubsub/cloudevents
 	./pubsub/kafka
 	./pubsub/nats
+	./resilience/redisrate
+	./testing/containers
+	./transport/connect
 	./transport/grpc
+	./validate/protovalidate
 )

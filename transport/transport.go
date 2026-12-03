@@ -13,6 +13,9 @@ const (
 	KindHTTP Kind = "http"
 	KindGRPC Kind = "grpc"
 	KindMCP  Kind = "mcp" // a Model Context Protocol tool call (weft/mcp)
+	// KindConnect is a Connect, gRPC or gRPC-Web call served by
+	// weft/transport/connect; the value is OpenTelemetry's rpc.system name.
+	KindConnect Kind = "connect_rpc"
 )
 
 // Header is the common subset of http.Header and gRPC metadata.

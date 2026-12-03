@@ -22,8 +22,21 @@ jobs:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]
         options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
+      valkey: # cache/redis, cache/rueidis (client-side caching), jobs/asynq
+        image: valkey/valkey:8-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "valkey-cli ping" --health-interval 2s --health-timeout 5s --health-retries 15
+      mysql: # data/mysql
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: mysql
+          MYSQL_DATABASE: weft
+        ports: ["3306:3306"]
+        options: --health-cmd "mysqladmin ping -pmysql" --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       WEFT_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      WEFT_TEST_REDIS_URL: redis://localhost:6379/0
+      WEFT_TEST_MYSQL_DSN: root:mysql@tcp(localhost:3306)/weft
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -68,6 +81,29 @@ jobs:
         run: ./weft new demo --module example.com/demo --weft-replace "$GITHUB_WORKSPACE"
       - name: weft check
         run: '"$RUNNER_TEMP/weft" check -C "$RUNNER_TEMP/demo" --skip lint'
+
+  gen-idempotence:
+    name: weft gen leaves go.mod alone (Go ${{ matrix.go }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        go: ["1.26.x", "1.27.x"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ matrix.go }}
+      - run: scripts/gen-idempotence.sh
+
+  validate-conformance:
+    name: validation conformance (protovalidate suite)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.27.x"
+      - run: scripts/validate-conformance.sh
 
   size:
     name: binary size budget

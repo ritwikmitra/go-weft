@@ -2,7 +2,7 @@
 
 *Weave resilient services.* An opinionated Go microservice framework for people and AI agents, inspired by go-zero, go-kratos and go-zero-looklook. The design and library choices are in [framework-preferences.md](framework-preferences.md).
 
-> Status: **milestone 7** (core, telemetry, resilience and load protection, mesh, messaging and data, deployment, agent layer).
+> Status: **milestone 9** (core, telemetry, resilience and load protection, mesh, messaging and data, deployment, agent layer, adapters, review and gap closing).
 
 ## Quickstart
 
@@ -18,9 +18,11 @@ curl localhost:8080/v1/hello/Ada                 # {"message":"Hello, Ada!"}
 weft check                                       # gofmt, vet, gen drift, tests, lint
 weft dev run                                     # same service + Grafana on :3000 (needs Docker or Podman)
 weft new greeter --with postgres,nats,redis,mcp  # + Postgres (sqlc, goose), NATS events via an outbox, a Redis-backed cache, MCP tools
+weft new shop --with auth,prometheus            # + JWT authentication, /metrics (every service validates requests)
+weft dev run --watch --toxiproxy                 # hot reload, and dependencies behind Toxiproxy for `weft dev fault`
 claude mcp add weft -- weft mcp                  # weft's own tools for AI agents (also in each service's .mcp.json)
 weft dev up                                      # Grafana + local Postgres, NATS, Valkey containers
-weft platform install --with keda,rollouts       # Istio ambient + Gateway API (+ KEDA, Argo Rollouts) in the current cluster
+weft platform install --with keda,rollouts       # Istio ambient (or --mesh linkerd|cilium) + Gateway API (+ KEDA, Argo Rollouts)
 weft deploy plan                                 # build the image with ko, diff against the cluster, print a digest
 weft deploy apply --approve <digest>             # apply exactly that plan
 ```
@@ -28,6 +30,54 @@ weft deploy apply --approve <digest>             # apply exactly that plan
 The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way, and `examples/greeter` one generated `--with postgres,nats,redis,mcp`.
 
 ## What's included
+
+### Milestone 9: review and gap closing
+
+[docs/milestone-9-review.md](docs/milestone-9-review.md) lists what earlier milestones left open, answers open questions with measurements, and compares weft with go-zero, go-kratos and go-zero-looklook. The gaps it found, and the add-ons we decided on, are built:
+
+| Feature | Module or command | Notes |
+|---|---|---|
+| Validation | `weft/validate` (core), `protoc-gen-weft-http`, `weft/validate/protovalidate` | Rules are `buf.validate` options in the proto, checked by `validate.Middleware(<Service>Validation)` for HTTP, gRPC and Connect before the handler, in every scaffolded service. `weft gen` generates plain Go checks for presence, lengths, ranges, patterns, prefixes and substrings, `in` lists, enums, list and map sizes, and every string and bytes format protovalidate checks natively (email, hostname, IP and IP prefixes, URI, address, host and port, uuid, tuuid, ulid, HTTP header names and values; bytes ip and uuid), using protovalidate's own format code: 50 ns and no allocations for a valid five-field request, against 487 ns for protovalidate. A request type with any other rule (custom CEL, well-known types such as timestamps, predefined rules) goes to protovalidate, message by message: `weft gen` adds `validate/protovalidate` to go.mod (+7 MiB) and removes it when no request needs it; `validate_engine=off` forbids it and `=all` uses it everywhere. Both report the same rule IDs and messages: protovalidate's conformance suite passes in full (2,872 cases, 1,536 of them through generated checks) in CI. Violations are INVALID_ARGUMENT with each field path in the metadata (WEFT2301) |
+| Authentication | `weft/authn` (core), `weft/authn/jwt`, `--with auth` | `authn.Middleware(verifier, authn.Public(...))` verifies a bearer credential and stores the caller (`authn.FromContext`, `authn.Subject` for `authz`). `authn/jwt` uses jwx v3: OIDC discovery, a key set refreshed in the background and on unknown key IDs (rate-limited), `aud` required, every claim and scope on the principal. Verified tokens are cached by SHA-256 for `verified_cache_ttl` (never past `exp`): 0.23 µs instead of 52 µs for an ES256 check. Clients see a generic UNAUTHENTICATED (WEFT2401); the log has the reason |
+| OpenAPI | `protoc-gen-weft-http` (`openapi=true`), `admin.Server.OpenAPI` | An OpenAPI 3.1 document per service, generated from exactly the routes the handlers serve (path, query and body bindings, comments, the weft error body), as `<Service>OpenAPI` in Go and as a `.openapi.json` file in `gen/`. Scaffolds serve it at `/openapi.json` on the admin port |
+| Burn-rate alerts | `deploy.alerts`, `deploy/gen/alerts/` | A PrometheusRule with multiwindow, multi-burn-rate alerts (Google SRE workbook) on the SLOs `deploy.rollout` already defines: `success_rate` and `latency_percentile` within `max_latency`. Factors follow from `alerts.period` (14.4 for 2% of 30 days in an hour). `weft deploy` applies it only where the PrometheusRule CRD exists. Checked with `promtool test rules` |
+| Linkerd issuer rotation | `weft platform install --mesh linkerd` | cert-manager 1.21 signs Linkerd's issuer with the trust anchor and renews it daily (48 h certificates renewed 25 h early); Linkerd's identity service picks each one up without a restart. Verified on kind by forcing a rotation: `IssuerUpdated`, and meshed traffic kept working between old and new proxies |
+| Toxiproxy | `weft dev up/run --toxiproxy`, `weft dev fault` | Fault injection between the service and Postgres, NATS and Redis. [docs/toxiproxy.md](docs/toxiproxy.md) |
+| Hot reload | `weft dev run --watch` | air (pinned in `tools/air.mod` on first use) runs `weft gen --code-only` and rebuilds on `.go`, `.proto`, `.sql` and `.yaml` changes; about 6 s from save to serving on the greeter example |
+| Prometheus | `weft/otel/prometheus`, `--with prometheus` | `/metrics` on the admin port, fed by a second reader on the same OpenTelemetry instruments; `prometheus.enabled: false` turns it off without a code change. Adds 0.4 MiB |
+| Distributed rate limits | `weft/resilience/redisrate` | go-redis/redis_rate (GCRA in Redis) as middleware, per subject, header or operation; RESOURCE_EXHAUSTED with Retry-After (WEFT2501); fails open by default (WEFT2502). ⚠️ redis_rate has not released since 2023; it is one Lua script |
+| CloudEvents | `weft/pubsub/cloudevents` | `ToEvent`, `FromEvent` and `Handler` between weft messages (already CloudEvents in binary mode) and the SDK's `event.Event` |
+| Feature flags | `weft/flags/openfeature` | OpenFeature client for any provider; middleware puts the caller and operation into the evaluation context; startup waits for the provider (WEFT2601) |
+| Test containers | `weft/testing/containers` | `containers.Postgres(t)`, `MySQL`, `Redis`, `NATS`, `Kafka`: the `WEFT_TEST_*` server when set, otherwise one container per test binary, at the images `weft dev` pins |
+| Error codes | `catalog` | WEFT2301-2303 (validation), WEFT2401-2403 (authentication), WEFT2501-2502 (distributed rate limits), WEFT2601 (feature flags) |
+
+Verified end to end with a service from `weft new --with postgres,auth,prometheus` and a test OIDC issuer: no token and a token for another audience got 401, a valid token 200, a 101-character name 400 naming the field (anonymous callers got 401 before validation), and `/openapi.json` and `/metrics` answered on the admin port. A rule only protovalidate checks (a timestamp rule; an email rule was used before email joined the generated subset) made `weft gen` add protovalidate, the running service refused invalid values through it, and removing the rule restored go.mod and go.sum byte for byte, on Go 1.26 and 1.27 alike (`scripts/gen-idempotence.sh` in CI). Stripped binaries: hello 18.2 MiB with validation (+0.5 MiB, the `buf.validate` option types); with `prometheus` +0.4, `auth` +2.0, and +7.0 only for a service whose rules need protovalidate.
+
+### Milestone 8: adapters
+
+Each adapter is its own module: a service that does not import it gets none of its dependencies. Every one exposes the library's own client or object (`Unwrap`) and takes the library's own options, so nothing the library offers is lost.
+
+| Adapter | Module | Notes |
+|---|---|---|
+| Authorization | `weft/authz` (core) | `authz.Middleware(a, subject)` asks an `Authorizer` before each request, with the subject (`authz.HeaderSubject` reads a header the gateway sets from a verified JWT), the operation and the request message. Refusals are UNAUTHENTICATED without a subject and PERMISSION_DENIED with one (WEFT2001); an authorizer that cannot decide refuses with UNAVAILABLE (WEFT2002). Anonymous requests still reach the authorizer, so policies can allow public operations |
+| casbin | `authz/casbin` | casbin v3 enforcer; `RBACModel` for `(subject, operation)` with `keyMatch`, `Request` for other values (ABAC on message fields). A model whose request does not match fails at startup (WEFT2003) |
+| OpenFGA | `authz/openfga` | `user:<subject> can_call operation:<pkg.Service/Method>`, `user:*` for anonymous callers; `WithCheck` for object-level checks; `openfga.timeout` (250ms) and one SDK retry |
+| OPA | `authz/opa` | Rego evaluated in process (about 5 µs a decision), any `rego` option; compile errors fail at startup |
+| Connect | `transport/connect` | Mounts connect-go handlers (generated with `simple`) on the HTTP server: Connect, gRPC and gRPC-Web on one port, through the weft middleware (transport kind `connect_rpc`), with weft error codes both ways |
+| zap, zerolog | `log/zap`, `log/zerolog` | `slog` handlers written for weft (zap's own bridge has had no release since 2024); `NewLogger(cfg.App.Log, w)` replaces `weft.NewLogger`. Both pass the standard library's `testing/slogtest`. Per request line, zerolog is 28% faster than slog's JSON handler with no allocations and zap 17% slower, so slog stays the default |
+| sonic | `codec/sonic` | JSON for cache values (`sonic.JSON[V]`, readable by `cache.JSON`) and hand-written routes (`sonic.Decode`, `sonic.Encode`); 1.3× encoding/json for a marshal and unmarshal of a small struct on arm64 (748 vs 995 ns), with twice the bytes allocated: measure on your own types before switching |
+| vtproto | `codec/vtproto` | gRPC codec (`ServerOption`, `DialOption`) and cache codec (`vtproto.Message[pb.T]()`) on generated `MarshalVT`/`UnmarshalVT`, falling back to `proto.Marshal` for other messages; 2.1× proto.Marshal and Unmarshal on a test message (118 vs 243 ns). ⚠️ vtprotobuf has not released since January 2024; the adapter depends only on the generated methods |
+| rueidis | `cache/rueidis` | Shared tier with server-assisted client-side caching (RESP3 tracking): reads are served from memory until Redis invalidates them, so a cache can drop its L1 and Broadcaster. A write waits (up to 50 ms) until its own client's copy is invalidated |
+| Bloom filter | `cache/bloom` | `cache.Options.Filter` answers NOT_FOUND for keys the filter has never seen, without touching L2 or the source; `Share` adds new keys on every replica through a Broadcaster |
+| MySQL | `data/mysql` | `database/sql` + go-sql-driver: pool config, `Warm`, `Check`, goose migrations under a lock table, the transactional outbox (one relay at a time with `GET_LOCK`) |
+| River | `jobs/river` | Postgres-backed jobs inserted in the business transaction; `Migrate` under an advisory lock; Stop lets running jobs finish, then cancels them at the stop timeout |
+| asynq | `jobs/asynq` | Redis-backed tasks; logs through slog; Stop waits up to `jobs.shutdown_timeout` |
+| Temporal | `jobs/temporal` | Worker as a `weft.Server` (a fatal worker error stops the App), client `Dial` with slog logging |
+| Linkerd | `mesh.provider: linkerd`, `weft platform install --mesh linkerd` | Linkerd edge 26.11 (Apache-2.0; stable builds need a licence above 50 employees) with a generated trust anchor that a re-install keeps (cert-manager rotates the issuer since milestone 9), Envoy Gateway 1.10 as the meshed ingress. `weft gen` writes the namespace (proxy injection, deny by default), a Server per port and AuthorizationPolicies for `mesh.callers` and the gateway. Sidecars split canaries per request for HTTP and gRPC; Linkerd does not retry by default |
+| Cilium | `mesh.provider: cilium`, `--mesh cilium` | Cilium 1.20 as CNI with kube-proxy replacement, WireGuard encryption and its Gateway API; `weft gen` writes a CiliumNetworkPolicy admitting `mesh.callers` by service account. ⚠️ Identities are not proven with mTLS certificates: Cilium's mutual authentication is beta and its bundled SPIRE server did not start on kind. Canaries split HTTP east-west (not gRPC) |
+| Error codes | `catalog` | WEFT2001-2003 (authorization), WEFT2101 (jobs), WEFT2201 (mesh provider setup) |
+
+Verified on kind with each new mesh, using the same service, load and analysis as milestone 6. Linkerd: allowed callers got 200, a meshed caller outside `mesh.callers` and an unmeshed client got 403, the gateway route served through meshed Envoy, a canary failing 10% of requests was aborted at 20% about 60 s after apply, and a healthy release was promoted 20 → 50 → 100%. Cilium: the same, except that refused connections are dropped (the clients time out), and the bad canary was aborted about 65 s after apply. The Postgres, MySQL, Valkey, OpenFGA and Temporal tests ran against real servers; Postgres, MySQL and Valkey also run in CI.
 
 ### Milestone 7: agent layer
 
@@ -150,10 +200,15 @@ Unused features add nothing to your binary: each heavy dependency lives in its o
 | `.../cache/redis` | core + `go-redis/v9` |
 | `.../cache/natskv` | core + `nats.go` |
 | `.../mcp` | core + `protobuf` + the MCP Go SDK |
+| `.../validate/protovalidate` | core + protovalidate (CEL); added by `weft gen` only when a request's rules need it |
+| `.../authn/jwt` | core + jwx v3 |
+| `.../otel/prometheus` | core + `client_golang` + the OpenTelemetry Prometheus exporter |
+| `.../resilience/redisrate`, `.../pubsub/cloudevents`, `.../flags/openfeature` | core + redis_rate and go-redis, the CloudEvents SDK, the OpenFeature SDK |
+| `.../testing/containers` | testcontainers-go (tests only) |
 | `.../cmd/protoc-gen-weft-http` | protobuf + googleapis annotations (build tool only) |
 | `.../cmd/weft` | core + cobra (CLI only, never linked into services) |
 
-The core packages `pubsub`, `outbox` and `cache` use only the standard library. Generated services keep code-generation tools in `tools/go.mod` (protoc plugins), `tools/buf.mod` (buf) and, with Postgres, `tools/sqlc.mod` (sqlc), run with `go tool -modfile=...`, so tool dependencies never touch the service's `go.mod`.
+The core packages `pubsub`, `outbox` and `cache` use only the standard library. Generated services keep code-generation tools in `tools/go.mod` (protoc plugins), `tools/buf.mod` (buf), with Postgres `tools/sqlc.mod` (sqlc) and, once `weft dev run --watch` has run, `tools/air.mod` (air), run with `go tool -modfile=...`, so tool dependencies never touch the service's `go.mod`.
 
 ## Performance (Apple M-series, Go 1.27)
 
@@ -176,6 +231,8 @@ scripts/check-all.sh    # gofmt, vet, test -race in every module
 scripts/lint-all.sh     # golangci-lint in every module
 scripts/bench.sh        # benchmarks; compare runs with benchstat
 scripts/size-budget.sh  # stripped example binary vs budget
+scripts/validate-conformance.sh  # protovalidate's conformance suite against the generated checks
+scripts/gen-idempotence.sh       # weft gen changes go.mod only when the validation engine comes or goes
 ```
 
 Adapter tests run against in-process servers (NATS, miniredis, kfake). The Postgres tests need a database: `WEFT_TEST_POSTGRES_URL=postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable` (CI starts one); `WEFT_TEST_REDIS_URL` and `WEFT_TEST_NATS_URL` run the Redis and NATS KV tests against real servers instead.
@@ -199,4 +256,4 @@ It tags the root module (`v0.2.0`), tidies the sub-modules against it, then tags
 
 ## Not yet (later milestones)
 
-Adapters (milestone 8): connect, zap/zerolog, sonic, vtproto, rueidis and Bloom-filter cache adapters, MySQL, Toxiproxy and hot reload in `weft dev`. See §8 of the preferences doc.
+Open after milestone 9 ([review](docs/milestone-9-review.md)): benchstat gates in weft's own CI, scaffolding more adapters with `weft new --with`, the cache's `Warm(keys)` hook, weft's own lint analyzers, and Cilium mutual authentication (beta upstream). Milestone 10 is a security review.

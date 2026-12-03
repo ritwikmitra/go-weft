@@ -117,6 +117,9 @@ func (o *deployOpts) plan(g *globals) (deployPlan, error) {
 	if err != nil {
 		return deployPlan{}, fmt.Errorf("WEFT1707: %w", err)
 	}
+	if manifests, err = o.withAlerts(g, manifests); err != nil {
+		return deployPlan{}, err
+	}
 	g.progressf("==> ko resolve (build and push to %s)\n", repo)
 	resolved, err := output(command{Args: []string{"go", "run", "github.com/google/ko@" + koVersion, "resolve", "-f", "-"},
 		Stdin: manifests, Env: []string{"KO_DOCKER_REPO=" + repo, "KO_CONTEXT=" + kubeContext}})

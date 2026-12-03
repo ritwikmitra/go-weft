@@ -117,3 +117,14 @@ func TestWarmOpensMinConns(t *testing.T) {
 		t.Fatalf("%d connections after Warm, want min_conns (2)", got)
 	}
 }
+
+func TestOutboxEmptyPayload(t *testing.T) {
+	db := open(t)
+	ctx := context.Background()
+	if _, err := db.Migrate(ctx, migrations); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Outbox().Enqueue(ctx, db.Unwrap(), pubsub.Message{Subject: "orders.pinged"}); err != nil {
+		t.Fatalf("enqueue without data: %v", err)
+	}
+}

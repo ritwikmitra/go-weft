@@ -1,0 +1,14 @@
+module github.com/ritwikmitra/go-weft/authz/casbin
+
+go 1.26.0
+
+require (
+	github.com/casbin/casbin/v3 v3.10.0
+	github.com/ritwikmitra/go-weft v0.1.0
+)
+
+require (
+	github.com/bmatcuk/doublestar/v4 v4.6.1 // indirect
+	github.com/casbin/govaluate v1.3.0 // indirect
+	github.com/google/uuid v1.6.0 // indirect
+)

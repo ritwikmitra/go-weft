@@ -1,28 +1,26 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/ritwikmitra/go-weft/mesh"
 )
 
-// Pinned platform versions. Istio 1.32 is built against Gateway API v1.6,
-// and from 1.32.0 meshConfig.defaultHttpRetryPolicy also applies to
-// waypoints, which is how mesh retries are turned off.
-const (
-	istioVersion      = "1.32.1"
-	gatewayAPIVersion = "v1.6.3"
-	istioCharts       = "https://blob.istio.io/istio-release/charts"
-	istioNamespace    = "istio-system"
-)
+// gatewayAPIVersion is the pinned Gateway API release; every mesh
+// provider's pinned version supports it (platform_istio.go,
+// platform_linkerd.go, platform_cilium.go).
+const gatewayAPIVersion = "v1.6.3"
 
 // platformOpts are the flags shared by `weft platform` subcommands.
 type platformOpts struct {
 	context     string
+	mesh        string // mesh.Provider*
 	istio       string
 	gatewayAPI  string
 	serviceType string
@@ -30,89 +28,39 @@ type platformOpts struct {
 	dryRun      bool
 	with        []string // add-ons (platform_addons.go)
 	nodeArch    string   // nodes' CPU architecture, for the rollouts plugin
+	apiServer   string   // host:port of the API server as pods reach it (Cilium)
+	identity    []string // Linkerd identity values for helm (linkerd_identity.go)
+	// anchorSecret is the manifest of a new Linkerd trust anchor, or ""
+	// when the cluster has one.
+	anchorSecret string
 }
 
-// kubectl returns a kubectl command against the selected context.
-func (o *platformOpts) kubectl(args ...string) command {
-	if o.context != "" {
-		args = append([]string{"--context", o.context}, args...)
-	}
-	return command{Args: append([]string{"kubectl"}, args...)}
-}
-
-// helmChart is a chart release that `weft platform install` manages.
-type helmChart struct {
-	Release, Chart, Repo, Version, Namespace string
-}
-
-// istioChart is the Istio chart at --istio-version, released into
-// istio-system.
-func (o *platformOpts) istioChart(release, chart string) helmChart {
-	return helmChart{Release: release, Chart: chart, Repo: istioCharts, Version: o.istio, Namespace: istioNamespace}
-}
-
-// helmInstall returns an idempotent `helm upgrade --install` of c with the
-// given values that waits until the release is ready.
-func (o *platformOpts) helmInstall(c helmChart, values ...string) command {
-	args := []string{"helm", "upgrade", "--install", c.Release, c.Chart, "--repo", c.Repo, "--version", c.Version,
-		"--namespace", c.Namespace, "--create-namespace", "--wait", "--timeout", o.timeout.String()}
-	if o.context != "" {
-		args = append(args, "--kube-context", o.context)
-	}
-	return command{Args: append(args, values...)}
-}
-
-// platformStep is one named install step: commands run in order.
-type platformStep struct {
-	Name     string    `json:"name"`
-	Commands []command `json:"commands"`
-}
-
-// installPlan returns the steps of `weft platform install`. Every step is
-// safe to repeat.
+// installPlan returns the steps of `weft platform install` for the chosen
+// mesh: the Gateway API CRDs, the mesh, the shared ingress gateway, then
+// the add-ons. Every step is safe to repeat.
 func (o *platformOpts) installPlan() []platformStep {
-	return append([]platformStep{
-		{"gateway api crds", []command{o.kubectl("apply", "--server-side", "-f",
-			"https://github.com/kubernetes-sigs/gateway-api/releases/download/"+o.gatewayAPI+"/standard-install.yaml")}},
-		{"istio base", []command{o.helmInstall(o.istioChart("istio-base", "base"))}},
-		// The application owns retries (resilience package); a mesh retry on
-		// top would multiply them, so the mesh default is no retries.
-		{"istiod", []command{o.helmInstall(o.istioChart("istiod", "istiod"), "--set", "profile=ambient",
-			"--set-json", `meshConfig={"defaultHttpRetryPolicy":{"attempts":0}}`)}},
-		{"istio cni", []command{o.helmInstall(o.istioChart("istio-cni", "cni"), "--set", "profile=ambient")}},
-		{"ztunnel", []command{o.helmInstall(o.istioChart("ztunnel", "ztunnel"))}},
-		{"ingress gateway", []command{
-			{Args: o.kubectl("apply", "-f", "-").Args, Stdin: o.gatewayManifest()},
-			o.kubectl("wait", "--for=condition=Programmed", "gateway/"+gatewayName, "-n", gatewayNamespace, "--timeout", o.timeout.String()),
-		}},
-	}, o.addonSteps()...)
+	crds := platformStep{"gateway api crds", []command{o.kubectl("apply", "--server-side", "-f",
+		"https://github.com/kubernetes-sigs/gateway-api/releases/download/"+o.gatewayAPI+"/standard-install.yaml")}}
+	var meshSteps []platformStep
+	switch o.mesh {
+	case mesh.ProviderLinkerd:
+		meshSteps = o.linkerdSteps()
+	case mesh.ProviderCilium:
+		meshSteps = o.ciliumSteps()
+	default:
+		meshSteps = o.istioSteps()
+	}
+	return append(append([]platformStep{crds}, meshSteps...), o.addonSteps()...)
 }
 
-// gatewayManifest is the shared ingress gateway that services attach their
-// HTTPRoutes to (mesh.gateway.hosts).
-func (o *platformOpts) gatewayManifest() string {
-	return `apiVersion: v1
-kind: Namespace
-metadata:
-  name: ` + gatewayNamespace + `
----
-apiVersion: gateway.networking.k8s.io/v1
-kind: Gateway
-metadata:
-  name: ` + gatewayName + `
-  namespace: ` + gatewayNamespace + `
-  annotations:
-    networking.istio.io/service-type: ` + o.serviceType + `
-spec:
-  gatewayClassName: istio
-  listeners:
-    - name: http
-      port: 80
-      protocol: HTTP
-      allowedRoutes:
-        namespaces:
-          from: All
-`
+// gatewayNamespace is the namespace of the shared ingress gateway.
+func (o *platformOpts) gatewayNamespace() string {
+	return (&mesh.Config{Provider: o.mesh}).GatewayNamespace()
+}
+
+// waitGateway waits until the shared ingress gateway is programmed.
+func (o *platformOpts) waitGateway() command {
+	return o.kubectl("wait", "--for=condition=Programmed", "gateway/"+gatewayName, "-n", o.gatewayNamespace(), "--timeout", o.timeout.String())
 }
 
 // checkCluster reports a missing kubectl or helm (WEFT1701) or an
@@ -134,20 +82,55 @@ func platformCmd(g *globals) *cobra.Command {
 	o := &platformOpts{}
 	c := &cobra.Command{
 		Use:   "platform",
-		Short: "Set up the cluster platform: Istio ambient mesh, Gateway API and the ingress gateway",
+		Short: "Set up the cluster platform: the service mesh, Gateway API and the ingress gateway",
 		Long: `Installs what weft services expect in a Kubernetes cluster, with kubectl and helm:
 
-  weft platform install   Gateway API CRDs, Istio ambient (mesh retries off), ingress gateway;
+  weft platform install   Gateway API CRDs, the mesh (--mesh istio-ambient, linkerd or cilium;
+                          mesh retries off), the ingress gateway;
                           --with keda,rollouts,argocd adds what deploy/gen/app may need
   weft platform status    what is installed and whether it is ready
+
+Pick the same mesh as mesh.provider in service.yaml. Cilium must be the
+cluster's CNI: install it on a cluster created without one.
 
 Each service's own resources (namespace, policies, waypoint, routes, workload,
 autoscaler) are generated by weft gen into deploy/gen/ and applied with
 weft deploy.`,
 	}
 	c.PersistentFlags().StringVar(&o.context, "context", "", "kubeconfig context (default: the current context)")
+	c.PersistentFlags().StringVar(&o.mesh, "mesh", mesh.ProviderIstio, "service mesh: istio-ambient, linkerd or cilium")
 	c.AddCommand(platformInstallCmd(g, o), platformStatusCmd(g, o))
 	return c
+}
+
+// checkMesh reports a --mesh value weft does not support (WEFT1703).
+func checkMesh(name string) error {
+	if !slices.Contains([]string{mesh.ProviderIstio, mesh.ProviderLinkerd, mesh.ProviderCilium}, name) {
+		return fmt.Errorf("--mesh %q (WEFT1703): choose istio-ambient, linkerd or cilium", name)
+	}
+	return nil
+}
+
+// prepare looks up what the plan needs from the cluster: the nodes' CPU
+// architecture (rollouts plugin), the API server address (Cilium) and the
+// Linkerd identity to keep or create. A dry run uses placeholders.
+func (o *platformOpts) prepare() error {
+	if o.dryRun {
+		o.apiServer = "<api-server-host>:<port>"
+		o.identity = linkerdIdentityPlaceholder
+		o.anchorSecret = trustAnchorSecretManifest("<generated>", "<generated>")
+		return nil
+	}
+	if slices.Contains(o.with, "rollouts") {
+		o.detectNodeArch()
+	}
+	switch o.mesh {
+	case mesh.ProviderCilium:
+		return o.detectAPIServer()
+	case mesh.ProviderLinkerd:
+		return o.prepareLinkerdIdentity()
+	}
+	return nil
 }
 
 // platformInstallCmd is `weft platform install`: the install plan, or with
@@ -155,28 +138,33 @@ weft deploy.`,
 func platformInstallCmd(g *globals, o *platformOpts) *cobra.Command {
 	c := &cobra.Command{
 		Use:   "install",
-		Short: "Install Gateway API CRDs, Istio ambient and the weft ingress gateway (safe to repeat)",
+		Short: "Install Gateway API CRDs, the service mesh and the weft ingress gateway (safe to repeat)",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := checkAddons(o.with); err != nil {
+			if err := errors.Join(checkMesh(o.mesh), checkAddons(o.with)); err != nil {
 				return err
 			}
-			if slices.Contains(o.with, "rollouts") && !o.dryRun {
-				o.detectNodeArch()
+			if !o.dryRun {
+				if err := o.checkCluster(); err != nil {
+					return err
+				}
+			}
+			if err := o.prepare(); err != nil {
+				return err
 			}
 			plan := o.installPlan()
 			if o.dryRun {
-				return g.print(map[string]any{"dry_run": true, "steps": plan}, humanPlan(plan))
+				return g.print(map[string]any{"dry_run": true, "mesh": o.mesh, "steps": plan}, humanPlan(plan))
 			}
-			steps, err := runSteps(g, append([]namedStep{{"check cluster", o.checkCluster}}, platformSteps(g, plan)...))
+			steps, err := runSteps(g, platformSteps(g, plan))
 			if err != nil {
 				return g.stepsFailed(map[string]any{}, steps, err)
 			}
-			return g.print(map[string]any{"steps": steps, "istio": o.istio, "gateway_api": o.gatewayAPI, "addons": o.with},
-				fmt.Sprintf("Installed Istio %s (ambient) and Gateway API %s. Next: weft gen, then weft deploy plan", o.istio, o.gatewayAPI))
+			return g.print(map[string]any{"steps": steps, "mesh": o.mesh, "mesh_version": o.meshVersion(), "gateway_api": o.gatewayAPI, "addons": o.with},
+				fmt.Sprintf("Installed %s %s and Gateway API %s. Next: weft gen, then weft deploy plan", o.mesh, o.meshVersion(), o.gatewayAPI))
 		},
 	}
-	c.Flags().StringVar(&o.istio, "istio-version", istioVersion, "Istio chart version")
+	c.Flags().StringVar(&o.istio, "istio-version", istioVersion, "Istio chart version (--mesh istio-ambient)")
 	c.Flags().StringVar(&o.gatewayAPI, "gateway-api-version", gatewayAPIVersion, "Gateway API release")
 	c.Flags().StringVar(&o.serviceType, "gateway-service-type", "LoadBalancer", "Kubernetes Service type of the ingress gateway: LoadBalancer, NodePort or ClusterIP")
 	c.Flags().DurationVar(&o.timeout, "timeout", 5*time.Minute, "how long each step may wait for readiness")
@@ -185,35 +173,13 @@ func platformInstallCmd(g *globals, o *platformOpts) *cobra.Command {
 	return c
 }
 
-// platformSteps turns the plan into runnable steps; a failure is WEFT1703.
-func platformSteps(g *globals, plan []platformStep) []namedStep {
-	var steps []namedStep
-	for _, s := range plan {
-		steps = append(steps, namedStep{s.Name, func() error {
-			for _, c := range s.Commands {
-				g.progressf("    %s\n", c)
-				if _, err := execute(c); err != nil {
-					return fmt.Errorf("WEFT1703: %w", err)
-				}
-			}
-			return nil
-		}})
+// meshVersion is the pinned version of the chosen mesh.
+func (o *platformOpts) meshVersion() string {
+	switch o.mesh {
+	case mesh.ProviderLinkerd:
+		return linkerdVersion
+	case mesh.ProviderCilium:
+		return ciliumVersion
 	}
-	return steps
-}
-
-// humanPlan lists each step's commands for --dry-run.
-func humanPlan(plan []platformStep) string {
-	var b strings.Builder
-	for _, s := range plan {
-		fmt.Fprintf(&b, "# %s\n", s.Name)
-		for _, c := range s.Commands {
-			b.WriteString(c.String())
-			if c.Stdin != "" {
-				b.WriteString(" <<'EOF'\n" + c.Stdin + "EOF")
-			}
-			b.WriteString("\n")
-		}
-	}
-	return strings.TrimSuffix(b.String(), "\n")
+	return o.istio
 }

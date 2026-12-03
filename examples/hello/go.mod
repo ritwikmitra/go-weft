@@ -3,6 +3,7 @@ module github.com/ritwikmitra/go-weft/examples/hello
 go 1.26.0
 
 require (
+	buf.build/gen/go/bufbuild/protovalidate/protocolbuffers/go v1.36.12-20260825204119-511051f7f437.2
 	github.com/ritwikmitra/go-weft v0.1.0
 	github.com/ritwikmitra/go-weft/otel v0.0.0
 	github.com/ritwikmitra/go-weft/protohttp v0.0.0

@@ -9,8 +9,8 @@ metadata:
   namespace: {{.Namespace}}
 spec:
   parentRefs:
-    - name: weft-gateway
-      namespace: istio-ingress
+    - name: {{.GatewayName}}
+      namespace: {{.GatewayNamespace}}
   hostnames:
 {{- range .Hosts}}
     - "{{.}}"

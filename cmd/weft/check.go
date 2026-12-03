@@ -65,6 +65,7 @@ var checks = []check{
 	{"gofmt", checkGofmt},
 	{"vet", checkVet},
 	{"gen", checkGenDrift},
+	{"validation engine", checkValidationEngine},
 	{"test", checkTests},
 	{"lint", checkLint},
 }

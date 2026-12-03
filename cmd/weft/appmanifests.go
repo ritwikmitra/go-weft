@@ -35,6 +35,7 @@ type appData struct {
 	// ServerFaults matches the error.type values the canary counts as
 	// failures (serverFaults).
 	ServerFaults string
+	Alerts       sloAlerts // burn-rate alerts, when deploy.alerts.enabled
 }
 
 // queueData is one KEDA lag trigger.
@@ -57,6 +58,7 @@ func newAppData(dir string, s serviceSpec, md meshData) (appData, error) {
 	if d.Image, err = koImage(dir); err != nil {
 		return d, err
 	}
+	d.Alerts = newSLOAlerts(d.Deploy)
 	d.Grace = int((s.App.StopTimeout + s.App.DrainDelay + 5*time.Second) / time.Second)
 	d.SetDrain = s.App.DrainDelay == 0
 	if d.Canary {
@@ -71,20 +73,20 @@ func newAppData(dir string, s serviceSpec, md meshData) (appData, error) {
 }
 
 // canaryRoutes lists the routes whose weights the canary shifts: the
-// gateway route of an exposed service and, behind a waypoint, the
-// east-west routes. A canary needs at least one.
+// gateway route of an exposed service and the east-west routes the mesh
+// can split (see mesh.Config.SplitsEastWest). A canary needs at least one.
 func (d *appData) canaryRoutes() error {
 	if len(d.Hosts) > 0 {
 		d.HTTPRoutes = append(d.HTTPRoutes, d.Name)
 	}
-	if d.Waypoint && d.HTTPPort != 0 {
+	if d.EastWestHTTP {
 		d.HTTPRoutes = append(d.HTTPRoutes, d.Name+"-http")
 	}
-	if d.Waypoint && d.GRPCPort != 0 {
+	if d.EastWestGRPC {
 		d.GRPCRoutes = append(d.GRPCRoutes, d.Name+"-grpc")
 	}
 	if len(d.HTTPRoutes)+len(d.GRPCRoutes) == 0 {
-		return errors.New("deploy.rollout.strategy canary (WEFT1706): traffic can only be split at a waypoint or the gateway; set mesh.waypoint: always or mesh.gateway.hosts")
+		return errors.New("deploy.rollout.strategy canary (WEFT1706): no route can split this service's traffic; set mesh.gateway.hosts, or on Istio mesh.waypoint: always (Cilium splits HTTP only)")
 	}
 	return nil
 }
