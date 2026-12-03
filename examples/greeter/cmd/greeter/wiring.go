@@ -24,7 +24,8 @@ import (
 
 // wiring connects the infrastructure configured in service.yaml. It
 // collects the handler's clients (deps), what the App runs (servers, which
-// stop after the transports) and what main closes on exit (closers).
+// stop after the transports), what runs before the service reports ready
+// (warmers) and what main closes on exit (closers).
 type wiring struct {
 	cfg     conf.Config
 	tel     *weftotel.Telemetry
@@ -32,6 +33,7 @@ type wiring struct {
 	checker *health.Checker
 	deps    handler.Deps
 	servers []weft.Server
+	warmers []weft.Warmer
 	closers []func()
 	broker  *natsps.Driver
 }
@@ -71,6 +73,7 @@ func (w *wiring) postgres(ctx context.Context) error {
 		return err
 	}
 	w.checker.AddCheck("postgres", pg.Check)
+	w.warmers = append(w.warmers, pg.Warm) // open postgres.min_conns before ready
 	w.deps.DB = pg
 	return nil
 }

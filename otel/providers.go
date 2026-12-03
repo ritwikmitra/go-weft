@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"os"
 
 	"go.opentelemetry.io/contrib/bridges/otelslog"
 	"go.opentelemetry.io/contrib/instrumentation/runtime"
@@ -169,15 +170,17 @@ func (t *Telemetry) installGlobals() {
 	otelapi.SetErrorHandler(otelapi.ErrorHandlerFunc(t.handleError))
 }
 
-// newResource describes the service: name and version from app, the
-// environment from cfg, then OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME,
-// then SDK and host defaults (earlier sources win). Partial results are
-// accepted; other errors are WEFT1402.
+// newResource describes the service. Later sources win: the defaults
+// (a service.instance.id of host name and process ID, SDK and host
+// attributes), then OTEL_RESOURCE_ATTRIBUTES and OTEL_SERVICE_NAME, then
+// name and version from app and the environment from cfg. Partial results
+// are accepted; other errors are WEFT1402.
 func newResource(ctx context.Context, cfg Config, app weft.Config) (*resource.Resource, error) {
 	attrs := []resource.Option{
-		resource.WithFromEnv(), // OTEL_RESOURCE_ATTRIBUTES, OTEL_SERVICE_NAME
+		resource.WithAttributes(semconv.ServiceInstanceID(defaultInstanceID())),
 		resource.WithTelemetrySDK(),
 		resource.WithHost(),
+		resource.WithFromEnv(), // OTEL_RESOURCE_ATTRIBUTES, OTEL_SERVICE_NAME
 	}
 	kv := []resource.Option{}
 	if app.Name != "" {
@@ -189,10 +192,19 @@ func newResource(ctx context.Context, cfg Config, app weft.Config) (*resource.Re
 	if cfg.Environment != "" {
 		kv = append(kv, resource.WithAttributes(semconv.DeploymentEnvironmentNameKey.String(cfg.Environment)))
 	}
-	// Explicit config wins over the environment, which wins over SDK defaults.
 	res, err := resource.New(ctx, append(attrs, kv...)...)
 	if err != nil && !errors.Is(err, resource.ErrPartialResource) && !errors.Is(err, resource.ErrSchemaURLConflict) {
 		return nil, fmt.Errorf("weft/otel: resource: %w (WEFT1402)", err)
 	}
 	return res, nil
+}
+
+// defaultInstanceID tells the replicas of a service apart in metrics:
+// Prometheus turns service.instance.id into the instance label, and
+// replicas sharing one would overwrite each other's series. In Kubernetes
+// the host name is the pod name; the process ID separates processes on one
+// machine.
+func defaultInstanceID() string {
+	host, _ := os.Hostname()
+	return fmt.Sprintf("%s-%d", host, os.Getpid())
 }

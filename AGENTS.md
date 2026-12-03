@@ -18,7 +18,7 @@ Notes for people and AI agents changing the framework itself. For working on a s
 
 | Path | What |
 |---|---|
-| `app.go`, `error.go`, `middleware.go`, `log.go` | Core types: `App`, `Error`, `Middleware`, logger. `weft.Code.ServerFault` is the one definition of a server fault (log level, span status, breaker) |
+| `app.go`, `run.go`, `warmup.go`, `error.go`, `middleware.go`, `log.go` | Core types: `App` (config and options; `run.go` is the lifecycle, `warmup.go` the warm-up before ready), `Error`, `Middleware`, logger. `weft.Code.ServerFault` is the one definition of a server fault (log level, span status, breaker) |
 | `internal/` | Helpers shared by the core packages: `deadline.Cap` (a timeout that does not allocate when the caller's deadline is sooner) and `ratelimit.New` (the `rate_limit`/`burst` defaults) |
 | `config/` | Layered config loader, `--print-config`, JSON Schema; `Map[T]` for sections of named entries (`dependencies`, `caches`) and `Defaults[T]` |
 | `mesh/` | `mesh.Config`, the `mesh:` section of `service.yaml` (read by `weft gen`, not at run time) |

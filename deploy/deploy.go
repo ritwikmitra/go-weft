@@ -68,13 +68,33 @@ type QueueConfig struct {
 }
 
 // Rollout configures how a new version replaces the old one.
+//
+// A canary is judged on its own pods' requests and compared with stable's:
+// it fails only when it breaks the absolute threshold and is also worse
+// than stable by the allowed margin, so a fix released while stable is
+// failing can still go through.
 type Rollout struct {
-	Strategy    string        `yaml:"strategy" default:"rolling" enum:"rolling,canary" doc:"rolling (Deployment) or canary (Argo Rollout with traffic steps and SLO analysis; needs a waypoint or gateway hosts)."`
-	Steps       []int         `yaml:"steps" default:"[10, 50]" doc:"Canary traffic percentages, ascending; full traffic follows the last step."`
-	Pause       time.Duration `yaml:"pause" default:"2m" doc:"Time at each canary step while the analysis runs."`
-	Prometheus  string        `yaml:"prometheus" default:"http://prometheus.monitoring:9090" doc:"Prometheus that the canary analysis queries."`
-	SuccessRate float64       `yaml:"success_rate" default:"0.99" doc:"Share of requests that must not be server faults for the canary to continue."`
-	MaxLatency  time.Duration `yaml:"max_latency" default:"500ms" doc:"p99 request latency above which the canary is rolled back."`
+	Strategy          string        `yaml:"strategy" default:"rolling" enum:"rolling,canary" doc:"rolling (Deployment) or canary (Argo Rollout with traffic steps and SLO analysis; needs a waypoint or gateway hosts)."`
+	Steps             []int         `yaml:"steps" default:"[10, 50]" doc:"Canary traffic percentages, ascending; full traffic follows the last step."`
+	Pause             time.Duration `yaml:"pause" default:"2m" doc:"Time at each canary step while the analysis runs."`
+	Prometheus        string        `yaml:"prometheus" default:"http://prometheus.monitoring:9090" doc:"Prometheus that the canary analysis queries."`
+	SuccessRate       float64       `yaml:"success_rate" default:"0.99" doc:"Share of the canary's requests that must not be server faults."`
+	MaxErrorIncrease  float64       `yaml:"max_error_increase" default:"0.005" doc:"How far the canary's server-fault share may exceed stable's (0.005 = half a percentage point) before a success_rate breach fails it."`
+	LatencyPercentile float64       `yaml:"latency_percentile" default:"0.95" doc:"Latency percentile compared, for canary and stable alike; p99 needs about ten times the requests of p95 to be stable."`
+	MaxLatency        time.Duration `yaml:"max_latency" default:"500ms" doc:"Canary latency (at latency_percentile) above which it may fail."`
+	MaxLatencyRatio   float64       `yaml:"max_latency_ratio" default:"1.2" doc:"How many times stable's latency the canary's may reach before a max_latency breach fails it."`
+	Analysis          Analysis      `yaml:"analysis" doc:"How often, over how much traffic and after what delay the thresholds are checked."`
+}
+
+// Analysis sets the timing of the canary's checks. A bad release is rolled
+// back roughly initial_delay + window + failure_limit × interval after the
+// canary gets traffic, provided it serves min_requests in a window.
+type Analysis struct {
+	Interval     time.Duration `yaml:"interval" default:"30s" doc:"Time between checks; at most rollout.pause so every step is checked."`
+	Window       time.Duration `yaml:"window" default:"1m" doc:"Traffic each check looks back over; at least interval so no request goes unchecked."`
+	FailureLimit int           `yaml:"failure_limit" default:"1" doc:"Failed checks tolerated; one more rolls the canary back."`
+	MinRequests  int           `yaml:"min_requests" default:"100" doc:"Canary requests a window needs before it is judged; a quieter window counts as passing. The canary gets only its step's share of traffic."`
+	InitialDelay time.Duration `yaml:"initial_delay" default:"30s" doc:"Time after the canary first gets traffic before checks start, so a cold start is not judged; keep it at least telemetry.metric_interval, as a new pod's first export is not counted. Every second here delays the rollback of a bad release by a second."`
 }
 
 // GitOps describes where Argo CD finds the manifests.
@@ -121,6 +141,23 @@ func (r *Rollout) validate() error {
 	}
 	if r.SuccessRate <= 0 || r.SuccessRate > 1 || r.MaxLatency <= 0 || r.Pause <= 0 {
 		return errors.New("deploy.rollout: success_rate must be in (0, 1]; max_latency and pause must be positive")
+	}
+	if r.MaxErrorIncrease < 0 || r.MaxErrorIncrease >= 1 || r.LatencyPercentile <= 0 || r.LatencyPercentile >= 1 || r.MaxLatencyRatio < 1 {
+		return errors.New("deploy.rollout: need 0 <= max_error_increase < 1, 0 < latency_percentile < 1 and max_latency_ratio >= 1")
+	}
+	return r.Analysis.validate(r.Pause)
+}
+
+// validate checks that the checks cover every step and all of its traffic.
+func (a Analysis) validate(pause time.Duration) error {
+	if a.Interval < time.Second || a.Interval > pause || a.Window < a.Interval {
+		return fmt.Errorf("deploy.rollout.analysis: need 1s <= interval (%s) <= pause (%s) and window (%s) >= interval", a.Interval, pause, a.Window)
+	}
+	if a.FailureLimit < 0 || a.MinRequests < 0 || a.InitialDelay < 0 {
+		return errors.New("deploy.rollout.analysis: failure_limit, min_requests and initial_delay must not be negative")
+	}
+	if a.InitialDelay+a.Interval > pause {
+		return fmt.Errorf("deploy.rollout.analysis: initial_delay (%s) + interval (%s) exceeds pause (%s): the first step would pass unchecked", a.InitialDelay, a.Interval, pause)
 	}
 	return nil
 }

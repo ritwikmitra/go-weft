@@ -49,6 +49,12 @@ spec:
         templates:
           - templateName: {{.Name}}-slo
         startingStep: 1
+        # The pod-template hashes the analysis tells canary and stable apart by.
+        args:
+          - name: canary-hash
+            valueFrom: {podTemplateHashValue: Latest}
+          - name: stable-hash
+            valueFrom: {podTemplateHashValue: Stable}
       steps:
 {{- range .Deploy.Rollout.Steps}}
         - setWeight: {{.}}
@@ -98,8 +104,17 @@ spec:
 {{- end}}
             - name: admin
               containerPort: {{.AdminPort}}
-{{- if .SetDrain}}
           env:
+            # Tell replicas and versions apart in metrics: service.instance.id
+            # becomes Prometheus's instance label, and weft.revision (on
+            # target_info) lets the canary analysis select one version.
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: WEFT_REVISION
+              valueFrom: {fieldRef: {fieldPath: "metadata.labels['{{if .Canary}}rollouts-pod-template-hash{{else}}pod-template-hash{{end}}']"}}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.instance.id=$(POD_NAME),weft.revision=$(WEFT_REVISION)
+{{- if .SetDrain}}
             # Keep serving while endpoints and the mesh drop the pod.
             - name: WEFT_APP_DRAIN_DELAY
               value: 5s
@@ -118,9 +133,11 @@ spec:
           livenessProbe:
             httpGet: {path: /livez, port: admin}
             periodSeconds: 10
+          # Ready means warm: /readyz passes once the servers listen and the
+          # warmers (weft.Warmup) are done, so no request meets a cold pod.
           readinessProbe:
             httpGet: {path: /readyz, port: admin}
-            periodSeconds: 5
+            periodSeconds: 2
           resources:
             requests:
               cpu: {{.Deploy.Resources.CPU}}

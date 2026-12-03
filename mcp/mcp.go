@@ -116,6 +116,10 @@ func (s *Server) Start(context.Context) error {
 	return nil
 }
 
+// Listening returns a channel that is closed once Start has bound its
+// address, or failed to, which Start reports (weft.Listening).
+func (s *Server) Listening() <-chan struct{} { return s.started }
+
 // Stop finishes in-flight tool calls, until ctx is done.
 func (s *Server) Stop(ctx context.Context) error {
 	select {

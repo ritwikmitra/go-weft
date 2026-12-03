@@ -13,6 +13,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"sync"
@@ -28,7 +29,7 @@ import (
 type Config struct {
 	URL             string        `yaml:"url" default:"postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable" doc:"Connection URL; prefer WEFT_POSTGRES_URL from a secret over the file."`
 	MaxConns        int32         `yaml:"max_conns" default:"0" doc:"Pool size; 0 means pgx's default, the larger of 4 and the CPU count."`
-	MinConns        int32         `yaml:"min_conns" default:"0" doc:"Connections kept open when idle."`
+	MinConns        int32         `yaml:"min_conns" default:"2" doc:"Connections kept open when idle; Warm opens them before the service reports ready."`
 	MaxConnLifetime time.Duration `yaml:"max_conn_lifetime" default:"1h" doc:"Connections are replaced after this long."`
 	MaxConnIdleTime time.Duration `yaml:"max_conn_idle_time" default:"30m" doc:"Idle connections are closed after this long."`
 	ConnectTimeout  time.Duration `yaml:"connect_timeout" default:"5s" doc:"How long Open waits for the database to answer."`
@@ -54,7 +55,8 @@ func Open(ctx context.Context, cfg Config, configure ...func(*pgxpool.Config)) (
 	if cfg.MaxConns > 0 {
 		pc.MaxConns = cfg.MaxConns
 	}
-	pc.MinConns, pc.MaxConnLifetime, pc.MaxConnIdleTime = cfg.MinConns, cfg.MaxConnLifetime, cfg.MaxConnIdleTime
+	pc.MinConns = min(cfg.MinConns, pc.MaxConns) // pgx rejects more than the pool holds
+	pc.MaxConnLifetime, pc.MaxConnIdleTime = cfg.MaxConnLifetime, cfg.MaxConnIdleTime
 	pc.ConnConfig.ConnectTimeout = cfg.ConnectTimeout
 	for _, f := range configure {
 		f(pc)
@@ -77,6 +79,29 @@ func (db *DB) Unwrap() *pgxpool.Pool { return db.pool }
 
 // Check pings the database; add it to the health checker for readiness.
 func (db *DB) Check(ctx context.Context) error { return db.pool.Ping(ctx) }
+
+// Warm opens min_conns connections (at least one) and returns them to the
+// pool, so the first requests do not wait for TCP, TLS and authentication.
+// Pass it to weft.Warmup. It fails (WEFT1805) when a connection cannot be
+// opened before ctx is done.
+func (db *DB) Warm(ctx context.Context) error {
+	n := max(int(db.pool.Config().MinConns), 1)
+	conns, errs := make([]*pgxpool.Conn, n), make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n { // hold every connection so each one is a separate dial
+		wg.Go(func() { conns[i], errs[i] = db.pool.Acquire(ctx) })
+	}
+	wg.Wait()
+	for _, c := range conns {
+		if c != nil {
+			c.Release()
+		}
+	}
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("postgres: warm-up: %w (WEFT1805)", err)
+	}
+	return nil
+}
 
 // Migrate applies the goose migrations in fsys (*.sql files, or a
 // sub-directory picked with fs.Sub) that are not applied yet, and returns

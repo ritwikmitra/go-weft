@@ -114,6 +114,19 @@ func TestCanaryRollout(t *testing.T) {
 	if len(steps) != 4 || steps[1].(map[string]any)["pause"].(map[string]any)["duration"] != "120s" {
 		t.Fatalf("steps %v", steps)
 	}
+	analysis := string(mustYAML(t, m["app/canary.yaml"][4]))
+	for _, want := range []string{"interval: 30s", "initialDelay: 30s", "failureLimit: 1", "[60s]", ">= 100 or on() vector(NaN)",
+		`target_info{weft_revision="{{args.canary-hash}}"}`, `target_info{weft_revision="{{args.stable-hash}}"}`, "histogram_quantile(0.95,", "* 1.2, 0.5)", "+ 0.005, 1 - 0.99)"} {
+		if !strings.Contains(analysis, want) {
+			t.Fatalf("analysis lacks %q:\n%s", want, analysis)
+		}
+	}
+	pod := string(mustYAML(t, w))
+	for _, want := range []string{"rollouts-pod-template-hash", "service.instance.id=$(POD_NAME),weft.revision=$(WEFT_REVISION)", "podTemplateHashValue: Latest"} {
+		if !strings.Contains(pod, want) {
+			t.Fatalf("rollout lacks %q", want)
+		}
+	}
 	gw := string(mustYAML(t, m["mesh/httproute.yaml"][0]))
 	if !strings.Contains(gw, "orders-canary") || m["argocd/application.yaml"] == nil {
 		t.Fatalf("gateway route %s", gw)

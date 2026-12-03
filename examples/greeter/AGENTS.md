@@ -154,10 +154,26 @@ weft deploy apply --approve <digest>    # applies exactly that plan, to the same
 
 Always show the plan to a person before applying to a shared cluster. Agents
 must never apply to production: production goes through `deploy/release`
-(CI opens a pull request) and Argo CD. A canary sends 10% then 50% of traffic
-to the new version while an analysis checks server faults and p99 latency,
-and rolls back on a breach. `weft pgo pull --from <admin url>` records CPU
-profiles into `cmd/greeter/default.pgo`; builds use it automatically.
+(CI opens a pull request) and Argo CD.
+
+A canary sends 10% then 50% of traffic to the new version. Its pods are
+judged on their own requests and compared with stable's (`deploy.rollout`):
+a check fails when the canary breaks `success_rate` and has more server
+faults than stable by `max_error_increase`, or breaks `max_latency` (at
+`latency_percentile`, p95 by default) and is slower than stable by
+`max_latency_ratio`. Checks run every 30s over the last minute
+(`rollout.analysis`), and a window with fewer than `min_requests` canary
+requests is not judged. They start `initial_delay` (30s) after the canary
+gets traffic, and that delay is added to every rollback.
+
+Ready means warm: a pod reports ready only once its servers listen and the
+warmers passed to `weft.Warmup` are done (within `app.warmup_timeout`), so
+no request meets a cold pod. Postgres opens `postgres.min_conns`
+connections; dial gRPC dependencies with `wgrpc.Warm(conn)`; add your own
+warmer for caches or anything else the first requests would wait for.
+
+`weft pgo pull --from <admin url>` records CPU profiles into
+`cmd/greeter/default.pgo`; builds use it automatically.
 
 ## Workflow for a change
 

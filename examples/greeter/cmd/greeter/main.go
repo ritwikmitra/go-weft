@@ -93,6 +93,7 @@ func run(cfg conf.Config) error {
 	app := weft.New(cfg.App,
 		weft.Logger(logger),
 		weft.Health(checker),
+		weft.Warmup(w.warmers...), // /readyz passes once these are done
 		weft.Servers(append(servers, grpcSrv, httpSrv, mcpSrv)...),
 	)
 	return app.Run(ctx)

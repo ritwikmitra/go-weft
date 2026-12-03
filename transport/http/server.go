@@ -52,8 +52,10 @@ type Server struct {
 	chain  weft.Middleware
 	logger *slog.Logger
 
-	mu  sync.Mutex
-	lis net.Listener
+	mu        sync.Mutex
+	lis       net.Listener
+	listening chan struct{} // closed once lis is bound
+	bound     sync.Once
 }
 
 // Option configures a Server.
@@ -71,7 +73,7 @@ func Listener(lis net.Listener) Option { return func(s *Server) { s.lis = lis } 
 
 // NewServer creates a Server. Register routes before calling Start.
 func NewServer(cfg Config, opts ...Option) *Server {
-	s := &Server{cfg: cfg, mux: http.NewServeMux(), chain: weft.Chain(), logger: slog.Default()}
+	s := &Server{cfg: cfg, mux: http.NewServeMux(), chain: weft.Chain(), logger: slog.Default(), listening: make(chan struct{})}
 	for _, o := range opts {
 		o(s)
 	}
@@ -150,6 +152,7 @@ func (s *Server) Start(ctx context.Context) error {
 	s.mu.Unlock()
 	s.srv.BaseContext = func(net.Listener) context.Context { return context.WithoutCancel(ctx) }
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "http server listening", slog.String("addr", lis.Addr().String()))
+	s.bound.Do(func() { close(s.listening) }) // the bound listener queues connections until Serve accepts
 	if err := s.srv.Serve(lis); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("weft/http: %w", err)
 	}
@@ -158,6 +161,10 @@ func (s *Server) Start(ctx context.Context) error {
 
 // Stop stops accepting connections and waits for in-flight requests.
 func (s *Server) Stop(ctx context.Context) error { return s.srv.Shutdown(ctx) }
+
+// Listening returns a channel that is closed once Start has bound its
+// address; the App reports ready only after that (weft.Listening).
+func (s *Server) Listening() <-chan struct{} { return s.listening }
 
 // Addr returns the listening address once started, or the configured one.
 func (s *Server) Addr() string {

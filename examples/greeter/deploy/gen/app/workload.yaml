@@ -50,6 +50,15 @@ spec:
             - name: admin
               containerPort: 9091
           env:
+            # Tell replicas and versions apart in metrics: service.instance.id
+            # becomes Prometheus's instance label, and weft.revision (on
+            # target_info) lets the canary analysis select one version.
+            - name: POD_NAME
+              valueFrom: {fieldRef: {fieldPath: metadata.name}}
+            - name: WEFT_REVISION
+              valueFrom: {fieldRef: {fieldPath: "metadata.labels['pod-template-hash']"}}
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: service.instance.id=$(POD_NAME),weft.revision=$(WEFT_REVISION)
             # Keep serving while endpoints and the mesh drop the pod.
             - name: WEFT_APP_DRAIN_DELAY
               value: 5s
@@ -60,9 +69,11 @@ spec:
           livenessProbe:
             httpGet: {path: /livez, port: admin}
             periodSeconds: 10
+          # Ready means warm: /readyz passes once the servers listen and the
+          # warmers (weft.Warmup) are done, so no request meets a cold pod.
           readinessProbe:
             httpGet: {path: /readyz, port: admin}
-            periodSeconds: 5
+            periodSeconds: 2
           resources:
             requests:
               cpu: 100m

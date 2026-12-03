@@ -107,3 +107,13 @@ func TestOutboxCommitRollbackAndOrder(t *testing.T) {
 		t.Fatalf("sent %v %+v", ids, sent)
 	}
 }
+
+func TestWarmOpensMinConns(t *testing.T) {
+	db := open(t)
+	if err := db.Warm(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := db.Unwrap().Stat().TotalConns(); got < 2 {
+		t.Fatalf("%d connections after Warm, want min_conns (2)", got)
+	}
+}

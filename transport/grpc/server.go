@@ -47,8 +47,10 @@ type Server struct {
 	health *health.Server
 	extra  []ggrpc.ServerOption
 
-	mu  sync.Mutex
-	lis net.Listener
+	mu        sync.Mutex
+	lis       net.Listener
+	listening chan struct{} // closed once lis is bound
+	bound     sync.Once
 }
 
 // Option configures a Server.
@@ -70,7 +72,7 @@ func ServerOptions(o ...ggrpc.ServerOption) Option {
 
 // NewServer creates a Server. Register services on it before Start.
 func NewServer(cfg Config, opts ...Option) *Server {
-	s := &Server{cfg: cfg, chain: weft.Chain(), logger: slog.Default(), health: health.NewServer()}
+	s := &Server{cfg: cfg, chain: weft.Chain(), logger: slog.Default(), health: health.NewServer(), listening: make(chan struct{})}
 	for _, o := range opts {
 		o(s)
 	}
@@ -110,6 +112,7 @@ func (s *Server) Start(ctx context.Context) error {
 	}
 	s.health.SetServingStatus("", healthpb.HealthCheckResponse_SERVING)
 	s.logger.LogAttrs(ctx, slog.LevelInfo, "grpc server listening", slog.String("addr", lis.Addr().String()))
+	s.bound.Do(func() { close(s.listening) }) // the bound listener queues connections until Serve accepts
 	if err := s.Serve(lis); err != nil {
 		return fmt.Errorf("weft/grpc: %w", err)
 	}
@@ -129,6 +132,10 @@ func (s *Server) Stop(ctx context.Context) error {
 	}
 	return nil
 }
+
+// Listening returns a channel that is closed once Start has bound its
+// address; the App reports ready only after that (weft.Listening).
+func (s *Server) Listening() <-chan struct{} { return s.listening }
 
 // Addr returns the listening address once started, or the configured one.
 func (s *Server) Addr() string {

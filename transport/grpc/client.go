@@ -2,8 +2,10 @@ package grpc
 
 import (
 	"context"
+	"fmt"
 
 	ggrpc "google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/ritwikmitra/go-weft/resilience"
@@ -40,4 +42,22 @@ func Resilience(c *resilience.Client) ggrpc.DialOption {
 			return nil
 		})
 	})
+}
+
+// Warm returns a weft.Warmer that connects conn and waits until it is
+// ready, so the first RPCs do not pay for name resolution and the dial.
+// The warmer fails (WEFT1103) if conn is not ready when ctx is done;
+// failed attempts are retried with backoff until then.
+//
+//	app := weft.New(cfg.App, weft.Warmup(wgrpc.Warm(ordersConn)), ...)
+func Warm(conn *ggrpc.ClientConn) func(context.Context) error {
+	return func(ctx context.Context) error {
+		conn.Connect()
+		for state := conn.GetState(); state != connectivity.Ready; state = conn.GetState() {
+			if !conn.WaitForStateChange(ctx, state) {
+				return fmt.Errorf("weft/grpc: %s is %s: %w (WEFT1103)", conn.CanonicalTarget(), state, ctx.Err())
+			}
+		}
+		return nil
+	}
 }

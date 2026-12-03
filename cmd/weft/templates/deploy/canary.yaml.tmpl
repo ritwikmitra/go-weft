@@ -74,33 +74,55 @@ spec:
           weight: 0
 {{- end}}
 ---
-# The SLO gate: server faults and p99 latency of the whole service, from
-# the RED metrics weft records (http.server.request.duration,
-# rpc.server.call.duration). No traffic yet counts as passing.
+# The SLO gate compares the canary's pods with stable's, told apart by the
+# pod-template hash each pod puts on target_info as weft.revision. A check
+# fails when the canary breaks success_rate and is worse than stable by
+# max_error_increase, or breaks max_latency and is slower than stable by
+# max_latency_ratio. Each query returns the share of that allowance the
+# canary uses (above 1 fails), or NaN, which passes, while the canary has
+# served fewer than min_requests in the window.
+{{- $r := .Deploy.Rollout}}
+{{- $a := $r.Analysis}}
+{{- $w := seconds $a.Window}}
+{{- $job := printf `job=~"(.*/)?%s"` .Name}}
+{{- $count := printf `{__name__=~"http_server_request_duration_seconds_count|rpc_server_call_duration_seconds_count", %s}` $job}}
+{{- $faults := printf `{__name__=~"http_server_request_duration_seconds_count|rpc_server_call_duration_seconds_count", %s, error_type=~"%s"}` $job .ServerFaults}}
+{{- $bucket := printf `{__name__=~"http_server_request_duration_seconds_bucket|rpc_server_call_duration_seconds_bucket", %s}` $job}}
+{{- $canary := printf `* on(job, instance) group_left() max by (job, instance) (target_info{weft_revision="%s"})` "{{args.canary-hash}}"}}
+{{- $stable := printf `* on(job, instance) group_left() max by (job, instance) (target_info{weft_revision="%s"})` "{{args.stable-hash}}"}}
+{{- $enough := printf `and on() sum(increase(%s[%s]) %s) >= %d or on() vector(NaN)` $count $w $canary $a.MinRequests}}
 apiVersion: argoproj.io/v1alpha1
 kind: AnalysisTemplate
 metadata:
   name: {{.Name}}-slo
   namespace: {{.Namespace}}
 spec:
+  args:
+    - name: canary-hash
+    - name: stable-hash
   metrics:
-    - name: success-rate
-      interval: 30s
-      failureLimit: 1
-      successCondition: isNaN(result[0]) || result[0] >= {{.Deploy.Rollout.SuccessRate}}
+    - name: server-faults
+      initialDelay: {{seconds $a.InitialDelay}}
+      interval: {{seconds $a.Interval}}
+      failureLimit: {{$a.FailureLimit}}
+      successCondition: isNaN(result[0]) || result[0] <= 1
       provider:
         prometheus:
-          address: {{.Deploy.Rollout.Prometheus}}
+          address: {{$r.Prometheus}}
           query: |
-            1 - sum(rate({__name__=~"http_server_request_duration_seconds_count|rpc_server_call_duration_seconds_count", job=~"(.*/)?{{.Name}}", error_type=~"{{.ServerFaults}}"}[1m]) or vector(0))
-              / sum(rate({__name__=~"http_server_request_duration_seconds_count|rpc_server_call_duration_seconds_count", job=~"(.*/)?{{.Name}}"}[1m]))
-    - name: latency-p99
-      interval: 30s
-      failureLimit: 1
-      successCondition: isNaN(result[0]) || result[0] <= {{.Deploy.Rollout.MaxLatency.Seconds}}
+            ((sum(rate({{$faults}}[{{$w}}]) {{$canary}}) or vector(0)) / sum(rate({{$count}}[{{$w}}]) {{$canary}}))
+              / clamp_min(((sum(rate({{$faults}}[{{$w}}]) {{$stable}}) or vector(0)) / (sum(rate({{$count}}[{{$w}}]) {{$stable}}) > 0) or vector(0)) + {{$r.MaxErrorIncrease}}, 1 - {{$r.SuccessRate}})
+            {{$enough}}
+    - name: latency
+      initialDelay: {{seconds $a.InitialDelay}}
+      interval: {{seconds $a.Interval}}
+      failureLimit: {{$a.FailureLimit}}
+      successCondition: isNaN(result[0]) || result[0] <= 1
       provider:
         prometheus:
-          address: {{.Deploy.Rollout.Prometheus}}
+          address: {{$r.Prometheus}}
           query: |
-            histogram_quantile(0.99, sum by (le) (rate({__name__=~"http_server_request_duration_seconds_bucket|rpc_server_call_duration_seconds_bucket", job=~"(.*/)?{{.Name}}"}[1m])))
+            histogram_quantile({{$r.LatencyPercentile}}, sum by (le) (rate({{$bucket}}[{{$w}}]) {{$canary}}))
+              / clamp_min((histogram_quantile({{$r.LatencyPercentile}}, sum by (le) (rate({{$bucket}}[{{$w}}]) {{$stable}})) >= 0 or vector(0)) * {{$r.MaxLatencyRatio}}, {{$r.MaxLatency.Seconds}})
+            {{$enough}}
 {{- end}}

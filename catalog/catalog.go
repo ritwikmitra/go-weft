@@ -47,6 +47,11 @@ var entries = map[string]Entry{
 		Cause: "Servers did not finish in-flight work within app.stop_timeout.",
 		Fix:   "Find long-running handlers (check traces), make them respect ctx cancellation, or raise app.stop_timeout.",
 	},
+	"WEFT1103": {
+		Title: "Warm-up failed",
+		Cause: "Between starting the servers and reporting ready, a server did not start listening or a warmer (weft.Warmup: database connections, dependency dials, cache fills) failed or ran past app.warmup_timeout. The App never reported ready and stopped.",
+		Fix:   "Read the warmer's error: usually a dependency is unreachable from the pod. If warming is just slow, raise app.warmup_timeout and keep it below the startup probe's budget.",
+	},
 	"WEFT1201": {
 		Title: "Request could not be decoded",
 		Cause: "The HTTP body is not valid JSON for the request message, a path or query value has the wrong type, or the body exceeds transport.http.max_body.",
