@@ -47,15 +47,7 @@ func printYAML(root reflect.Value, fields []field, c comments) ([]byte, error) {
 			return nil, fmt.Errorf("config: encode %s: %w", f.Key, err)
 		}
 		key := &yaml.Node{Kind: yaml.ScalarNode, Value: parts[len(parts)-1], HeadComment: f.Doc}
-		if c.sources == nil {
-			val.LineComment = "env " + envName(c.envPrefix, f)
-		} else {
-			src := c.sources[f.Key]
-			if src == "" {
-				src = "zero value"
-			}
-			val.LineComment = "from " + src
-		}
+		commentLine(key, val, c.lineComment(f))
 		parent.Content = append(parent.Content, key, val)
 	}
 	var buf bytes.Buffer
@@ -65,6 +57,30 @@ func printYAML(root reflect.Value, fields []field, c comments) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), enc.Close()
+}
+
+// lineComment is the comment printed after field f: its environment
+// variable, or for the effective config the layer that set it.
+func (c comments) lineComment(f field) string {
+	if c.sources == nil {
+		return "env " + envName(c.envPrefix, f)
+	}
+	if src := c.sources[f.Key]; src != "" {
+		return "from " + src
+	}
+	return "from zero value"
+}
+
+// commentLine puts comment on the line of key. A non-empty list or map
+// prints as a block below its key, and yaml.v3 drops a block value's line
+// comment or prints it after the next key, so it goes on the key; any
+// other value prints on the key's line and carries it itself.
+func commentLine(key, val *yaml.Node, comment string) {
+	if len(val.Content) > 0 {
+		key.LineComment = comment
+		return
+	}
+	val.LineComment = comment
 }
 
 func child(m *yaml.Node, key string) *yaml.Node {

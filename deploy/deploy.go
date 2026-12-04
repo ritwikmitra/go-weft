@@ -107,7 +107,7 @@ type Analysis struct {
 // ticket when it burns steadily (10% in a day or in three days), as in
 // the Google SRE workbook's multiwindow, multi-burn-rate alerts.
 type Alerts struct {
-	Enabled    bool          `yaml:"enabled" default:"true" doc:"Generate the alerts as a PrometheusRule (deploy/gen/app/alerts.yaml) for the Prometheus Operator."`
+	Enabled    bool          `yaml:"enabled" default:"true" doc:"Generate the alerts as a PrometheusRule (deploy/gen/alerts/alerts.yaml) for the Prometheus Operator."`
 	Period     time.Duration `yaml:"period" default:"720h" doc:"SLO period whose error budget the alerts guard; at least 72h, the longest alert window."`
 	RunbookURL string        `yaml:"runbook_url" default:"" doc:"Runbook linked from each alert's annotations."`
 }

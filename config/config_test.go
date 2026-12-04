@@ -97,7 +97,8 @@ func TestPrintModes(t *testing.T) {
 	if !errors.Is(err, config.ErrExit) {
 		t.Fatalf("err = %v", err)
 	}
-	for _, want := range []string{"addr: :8080", "env WEFT_HTTP_ADDR", "# Listen address.", "max_body: 4MiB", "timeout: 5s"} {
+	for _, want := range []string{"addr: :8080", "env WEFT_HTTP_ADDR", "# Listen address.", "max_body: 4MiB", "timeout: 5s",
+		"tags: # env WEFT_TAGS\n", "ratio: 0.1 # env WEFT_RATIO\n", "http:\n"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("defaults output missing %q:\n%s", want, out.String())
 		}

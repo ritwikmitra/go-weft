@@ -6,7 +6,7 @@
 //		Source: q.GetUser,
 //		L1:     otter.New[*User](cfg.Caches.Get("users").L1.MaxEntries),
 //		L2:     redis.New(rdb),
-//		Broadcast: natsps.Broadcaster(nc),
+//		Broadcast: natsps.NewBroadcaster(nc),
 //	})
 //	u, err := users.Get(ctx, id)
 //	err = users.Invalidate(ctx, id) // after writing the user

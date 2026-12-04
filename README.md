@@ -2,7 +2,7 @@
 
 *Weave resilient services.* An opinionated Go microservice framework for people and AI agents, inspired by go-zero, go-kratos and go-zero-looklook. The design and library choices are in [framework-preferences.md](framework-preferences.md).
 
-> Status: **milestone 9** (core, telemetry, resilience and load protection, mesh, messaging and data, deployment, agent layer, adapters, review and gap closing).
+> Status: **milestone 10** (core, telemetry, resilience and load protection, mesh, messaging and data, deployment, agent layer, adapters, review and gap closing, security review).
 
 ## Quickstart
 
@@ -28,6 +28,10 @@ weft deploy apply --approve <digest>             # apply exactly that plan
 ```
 
 The new service is a standalone module that depends on the same weft release as the CLI (override with `--weft-version`). Its layout and workflow are described in its own `AGENTS.md`. `examples/hello` is a service generated this way, and `examples/greeter` one generated `--with postgres,nats,redis,mcp`.
+
+## Tutorial
+
+New to weft (or to Go)? **[docs/tutorial.md](docs/tutorial.md)** is a step-by-step guide: a Go primer, building a first service, configuration, APIs and errors, and one chapter per feature and add-on (validation, telemetry, resilience, databases, messaging and the outbox, caching, authentication and authorization, jobs, feature flags, MCP, local development and testing, the service mesh, deployment), each with its configuration keys and defaults.
 
 ## What's included
 
